@@ -689,6 +689,13 @@ textarea {
   margin-top: 0.75rem;
 }
 
+.inline-link {
+  min-height: 0;
+  padding: 0;
+  font-size: inherit;
+  text-decoration: underline;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

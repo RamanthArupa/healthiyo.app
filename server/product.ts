@@ -58,7 +58,7 @@ function isDrink(quantity: string | null, categories: unknown): boolean {
   return /beverage|drink|water|juice|soda|cola|lemonade|coffee|tea\b/.test(cats);
 }
 
-function mapFood(barcode: string, p: OffProduct): ProductResult {
+export function mapFood(barcode: string, p: OffProduct): ProductResult {
   const n = (p.nutriments && typeof p.nutriments === 'object' ? p.nutriments : {}) as Record<string, unknown>;
   const ingredients = str(p.ingredients_text);
   const allergenPanelText = str(p.allergens) ?? (decodeTags(p.allergens_tags) || null);

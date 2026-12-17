@@ -11,6 +11,7 @@ import History from './components/History';
 import ReactionForm from './components/ReactionForm';
 import RoutingPanel from './components/RoutingPanel';
 import Account from './components/Account';
+import ComingSoon from './components/ComingSoon';
 
 type Tab = 'scan' | 'history' | 'profiles' | 'save';
 
@@ -26,6 +27,7 @@ export default function App() {
   const [editing, setEditing] = useState<ProfileRow | 'new' | null>(null);
   const [reactionDraft, setReactionDraft] = useState<ReactionDraft | null>(null);
   const [showRouting, setShowRouting] = useState(false);
+  const [showComingSoon, setShowComingSoon] = useState(false);
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'scan', label: 'Scan' },
@@ -107,6 +109,10 @@ export default function App() {
     return <RoutingPanel onClose={() => setShowRouting(false)} />;
   }
 
+  if (showComingSoon) {
+    return <ComingSoon onClose={() => setShowComingSoon(false)} />;
+  }
+
   if (reactionDraft) {
     return (
       <ReactionForm
@@ -136,7 +142,12 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <strong>Healthiyo</strong>
-          <span className="hint">Is this safe for my family?</span>
+          <span className="hint">
+            Is this safe for my family? ·{' '}
+            <button type="button" className="link-btn inline-link" onClick={() => setShowComingSoon(true)}>
+              Coming soon
+            </button>
+          </span>
         </div>
         <div className="top-right">
           <span className="credits-chip" title="Scan credits">
