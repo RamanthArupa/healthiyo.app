@@ -9,7 +9,7 @@ This repository is being built step by step from `nexus-build-brief.md`.
 ## Status
 
 - [x] Step 1: repo, MIT licence, Vite PWA + Express skeleton, Supabase migrations, anonymous guest sign-in, Render blueprint
-- [ ] Step 2: profiles + onboarding
+- [x] Step 2: profiles + onboarding (5 questions, model follow-ups, demo profiles)
 - [ ] Step 3: food verdict engine
 - [ ] Step 4: barcode scan + product lookup + household card
 - [ ] Step 5: cosmetics, history, reactions, patterns

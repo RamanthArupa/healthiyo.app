@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { onboardingFollowUps } from './onboarding';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
@@ -44,6 +45,8 @@ app.use(express.json({ limit: '1mb' }));
 app.get('/api/hello', requireUser, (_req, res) => {
   res.json({ message: 'Hello from Healthiyo', userId: res.locals.userId });
 });
+
+app.post('/api/onboarding/followups', requireUser, onboardingFollowUps);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });
