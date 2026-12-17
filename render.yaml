@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: healthiyo
+    runtime: node
+    plan: starter
+    region: frankfurt
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://api.fireworks.ai/inference/v1
+      - key: LLM_API_KEY
+        sync: false
+      - key: MODEL_LABEL
+        value: auto
+      - key: MODEL_LABEL_ESCALATE
+        value: auto
+      - key: MODEL_ONBOARDING
+        value: auto
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: PAY_CURRENCY
+        value: USD
+      - key: OFF_USER_AGENT
+        sync: false

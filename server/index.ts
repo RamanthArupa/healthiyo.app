@@ -1,0 +1,62 @@
+import express from 'express';
+import type { RequestHandler } from 'express';
+import { createClient } from '@supabase/supabase-js';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const PORT = Number(process.env.PORT ?? 3000);
+const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
+
+const supabaseUrl = process.env.SUPABASE_URL;
+const supabaseKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+const authClient =
+  supabaseUrl && supabaseKey
+    ? createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false, autoRefreshToken: false } })
+    : null;
+
+/** Rejects any /api call without a valid Supabase access token. */
+export const requireUser: RequestHandler = async (req, res, next) => {
+  if (!authClient) {
+    res.status(503).json({ error: 'Supabase is not configured' });
+    return;
+  }
+  const header = req.headers.authorization ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (!token) {
+    res.status(401).json({ error: 'Missing access token' });
+    return;
+  }
+  const { data, error } = await authClient.auth.getClaims(token);
+  const sub = data?.claims?.sub;
+  if (error || typeof sub !== 'string') {
+    res.status(401).json({ error: 'Invalid access token' });
+    return;
+  }
+  res.locals.userId = sub;
+  next();
+};
+
+const app = express();
+// Webhook route (raw body) must be registered before express.json() — added in step 6.
+app.use(express.json({ limit: '1mb' }));
+
+app.get('/api/hello', requireUser, (_req, res) => {
+  res.json({ message: 'Hello from Healthiyo', userId: res.locals.userId });
+});
+
+app.use('/api', (_req, res) => {
+  res.status(404).json({ error: 'Not found' });
+});
+
+if (fs.existsSync(distDir)) {
+  app.use(express.static(distDir));
+  app.use((req, res, next) => {
+    if (req.method !== 'GET') return next();
+    res.sendFile(path.join(distDir, 'index.html'));
+  });
+}
+
+app.listen(PORT, () => {
+  console.log(`Healthiyo listening on http://localhost:${PORT}`);
+});

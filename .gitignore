@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dev-dist/
+.env*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+*.local
+.DS_Store
