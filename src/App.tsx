@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ensureUser, supabase } from './lib/supabase';
+import type { User } from '@supabase/supabase-js';
+import { api, ensureUser, supabase } from './lib/supabase';
 import { listProfiles, type ProfileRow } from './lib/profiles';
 import { listReactions, type ReactionDraft, type ScanRow } from './lib/reactions';
 import { splitLabelIngredients, type ReactionRecord } from '../shared/reactions';
@@ -9,19 +10,15 @@ import Scan from './components/Scan';
 import History from './components/History';
 import ReactionForm from './components/ReactionForm';
 import RoutingPanel from './components/RoutingPanel';
+import Account from './components/Account';
 
 type Tab = 'scan' | 'history' | 'profiles' | 'save';
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'scan', label: 'Scan' },
-  { id: 'history', label: 'History' },
-  { id: 'profiles', label: 'Profiles' },
-  { id: 'save', label: 'Save' },
-];
 
 export default function App() {
   const [status, setStatus] = useState('Starting…');
   const [ready, setReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [credits, setCredits] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>('profiles');
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [reactions, setReactions] = useState<ReactionRecord[]>([]);
@@ -29,6 +26,13 @@ export default function App() {
   const [editing, setEditing] = useState<ProfileRow | 'new' | null>(null);
   const [reactionDraft, setReactionDraft] = useState<ReactionDraft | null>(null);
   const [showRouting, setShowRouting] = useState(false);
+
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'scan', label: 'Scan' },
+    { id: 'history', label: 'History' },
+    { id: 'profiles', label: 'Profiles' },
+    { id: 'save', label: user && !user.is_anonymous ? 'Account' : 'Save' },
+  ];
 
   const loadProfiles = useCallback(async () => {
     const rows = await listProfiles();
@@ -45,6 +49,18 @@ export default function App() {
     }
   }, []);
 
+  const loadCredits = useCallback(async () => {
+    try {
+      const res = await api('/api/credits');
+      if (res.ok) {
+        const body = await res.json();
+        setCredits(typeof body.balance === 'number' ? body.balance : null);
+      }
+    } catch (err) {
+      console.error('Failed to load credits', err);
+    }
+  }, []);
+
   const refreshAll = useCallback(() => {
     void loadProfiles();
     void loadReactions();
@@ -57,15 +73,22 @@ export default function App() {
         return;
       }
       try {
-        const user = await ensureUser();
-        setStatus(`Guest user ready: ${user.id}`);
-        await Promise.all([loadProfiles(), loadReactions()]);
+        const current = await ensureUser();
+        setUser(current);
+        setStatus(`Guest user ready: ${current.id}`);
+        await Promise.all([loadProfiles(), loadReactions(), loadCredits()]);
         setReady(true);
       } catch (err) {
         setStatus(err instanceof Error ? err.message : String(err));
       }
     })();
-  }, [loadProfiles, loadReactions]);
+
+    const sub = supabase?.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      if (session?.user) void loadCredits();
+    });
+    return () => sub?.data.subscription.unsubscribe();
+  }, [loadProfiles, loadReactions, loadCredits]);
 
   if (editing) {
     return (
@@ -106,6 +129,8 @@ export default function App() {
     });
   };
 
+  const goBuyCredits = () => setTab('save');
+
   return (
     <div className="app">
       <header className="topbar">
@@ -113,17 +138,22 @@ export default function App() {
           <strong>Healthiyo</strong>
           <span className="hint">Is this safe for my family?</span>
         </div>
-        <label className="switcher">
-          <span className="sr-only">Viewing for</span>
-          <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>
-            <option value="everyone">Everyone</option>
-            {profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="top-right">
+          <span className="credits-chip" title="Scan credits">
+            {credits === null ? '…' : credits} credits
+          </span>
+          <label className="switcher">
+            <span className="sr-only">Viewing for</span>
+            <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>
+              <option value="everyone">Everyone</option>
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </header>
 
       <main className="content">
@@ -148,6 +178,8 @@ export default function App() {
             selectedId={selectedId}
             onSelect={setSelectedId}
             onFlagReaction={setReactionDraft}
+            onCredits={setCredits}
+            onBuyCredits={goBuyCredits}
           />
         )}
         {ready && tab === 'history' && (
@@ -159,15 +191,12 @@ export default function App() {
           />
         )}
         {ready && tab === 'save' && (
-          <div className="card">
-            <h2>Save your account</h2>
-            <p>Saving your account and scan credits arrive in a later step.</p>
-            <div className="inline-row">
-              <button type="button" className="secondary" onClick={() => setShowRouting(true)}>
-                Routing panel
-              </button>
-            </div>
-          </div>
+          <Account
+            user={user}
+            credits={credits}
+            onCreditsChanged={() => void loadCredits()}
+            onShowRouting={() => setShowRouting(true)}
+          />
         )}
 
         <footer className="attribution">
@@ -176,7 +205,7 @@ export default function App() {
       </main>
 
       <nav className="tabbar" aria-label="Main">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.id}
             type="button"

@@ -1,9 +1,6 @@
 import { useState } from 'react';
-import { evaluateFood, type FoodVerdict } from '../../shared/foodVerdict';
-import { buildHousehold, type HouseholdView } from '../../shared/household';
 import type { ProfileRow } from '../lib/profiles';
-import { supabase } from '../lib/supabase';
-import { callLabelRead, type LabelResponse } from '../lib/label';
+import { callLabelRead, type LabelApiResponse, type LabelResponse } from '../lib/label';
 import { shrinkImage } from '../lib/image';
 import { readBarcodeFromImage } from '../lib/barcode';
 
@@ -11,6 +8,8 @@ interface Props {
   profiles: ProfileRow[];
   selectedId: string;
   onSelect: (id: string) => void;
+  onCredits: (balance: number) => void;
+  onBuyCredits: () => void;
   onClose: () => void;
 }
 
@@ -32,13 +31,12 @@ function formatCost(c: number | null): string {
   return c === null ? '—' : `$${c.toFixed(5)}`;
 }
 
-export default function LabelScan({ profiles, selectedId, onSelect, onClose }: Props) {
+export default function LabelScan({ profiles, selectedId, onSelect, onCredits, onBuyCredits, onClose }: Props) {
   const [photos, setPhotos] = useState<Partial<Record<SlotKind, string>>>({});
   const [barcode, setBarcode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [result, setResult] = useState<LabelResponse | null>(null);
-  const [view, setView] = useState<HouseholdView<FoodVerdict> | null>(null);
+  const [result, setResult] = useState<LabelApiResponse | null>(null);
 
   const onPhoto = async (kind: SlotKind, file: File | undefined) => {
     if (!file) return;
@@ -67,43 +65,7 @@ export default function LabelScan({ profiles, selectedId, onSelect, onClose }: P
     try {
       const res = await callLabelRead(images, /^\d{8,14}$/.test(code) ? code : null);
       setResult(res);
-
-      let household: HouseholdView<FoodVerdict>;
-      if (res.comparison?.verdictHeld) {
-        household = buildHousehold(profiles, () => ({
-          status: 'mismatch' as const,
-          reason: 'Mismatch: nutrition panel was not read — verdict held. Photograph the nutrition panel.',
-          code: 'mismatch',
-          nutrients: [],
-          allergenWarning: null,
-          swapsBlocked: false,
-        }))!;
-      } else {
-        household = buildHousehold(profiles, (p) => {
-          const profile = profiles.find((x) => x.id === p.id)!;
-          return evaluateFood(res.food, profile.data);
-        })!;
-      }
-      setView(household);
-
-      if (household && supabase) {
-        const rows = household.cards.map((c) => ({
-          profile_id: c.profileId,
-          barcode: code || null,
-          source: 'label_photo',
-          product: {
-            name: res.food.name,
-            brand: typeof res.kept.brand === 'string' ? res.kept.brand : null,
-            kind: 'food',
-            ingredients: res.food.ingredients,
-            food: res.food,
-            scanId: res.scanId,
-          },
-          verdict: c.verdict,
-        }));
-        const { error: saveError } = await supabase.from('scans').insert(rows);
-        if (saveError) console.error('Failed to save label scan', saveError);
-      }
+      onCredits(res.gate.balance);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -111,6 +73,8 @@ export default function LabelScan({ profiles, selectedId, onSelect, onClose }: P
     }
   };
 
+  const unlocked = result && !('locked' in result) ? (result as LabelResponse) : null;
+  const view = unlocked?.household ?? null;
   const activeCard = view
     ? (view.cards.find((c) => c.profileId === selectedId) ?? view.cards.find((c) => c.profileId === view.strictestProfileId)!)
     : null;
@@ -185,12 +149,36 @@ export default function LabelScan({ profiles, selectedId, onSelect, onClose }: P
         </>
       )}
 
-      {result && (
+      {result && 'locked' in result && (
         <>
-          {result.comparison?.mismatch && (
+          <h2>{result.name}</h2>
+          <div className="verdict-box locked-box">
+            <p className="verdict-reason">Buy a scan pack to see the verdict for this product.</p>
+            <p className="hint">Red results are always shown free — this one is not red.</p>
+            <div className="inline-row">
+              <button type="button" onClick={onBuyCredits}>
+                Buy a pack
+              </button>
+            </div>
+            <p className="hint">{result.gate.balance} credits left</p>
+          </div>
+          <div className="nav-row">
+            <button type="button" className="secondary" onClick={() => setResult(null)}>
+              Read another label
+            </button>
+            <button type="button" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </>
+      )}
+
+      {unlocked && (
+        <>
+          {unlocked.comparison?.mismatch && (
             <div className="routing-box routing-see_doctor" role="alert">
-              <strong>{result.comparison.verdictHeld ? 'Verdict held — mismatch' : 'Mismatch with the database'}</strong>
-              <p>{result.comparison.differences.join('; ')}. The pack wins.</p>
+              <strong>{unlocked.comparison.verdictHeld ? 'Verdict held — mismatch' : 'Mismatch with the database'}</strong>
+              <p>{unlocked.comparison.differences.join('; ')}. The pack wins.</p>
             </div>
           )}
 
@@ -222,7 +210,7 @@ export default function LabelScan({ profiles, selectedId, onSelect, onClose }: P
                 {activeCard.verdict.allergenWarning && (
                   <p className="warning-line">Allergen warning: {activeCard.verdict.allergenWarning}</p>
                 )}
-                {result.foldedOrHidden && (
+                {unlocked.foldedOrHidden && (
                   <p className="hint">The label was folded or partly hidden, so allergens can't be verified.</p>
                 )}
               </div>
@@ -237,7 +225,20 @@ export default function LabelScan({ profiles, selectedId, onSelect, onClose }: P
                   ))}
                 </ul>
               )}
+              <p className="hint credits-line">
+                {unlocked.gate.reason === 'already_paid'
+                  ? 'Free — same product scanned again this hour'
+                  : unlocked.gate.reason === 'paid'
+                    ? '1 credit used'
+                    : unlocked.gate.reason === 'free_red'
+                      ? 'Free — red results are never hidden'
+                      : ''}{' '}
+                · {unlocked.gate.balance} credits left
+              </p>
             </div>
+          )}
+          {profiles.length === 0 && (
+            <p className="hint">Add a profile on the Profiles tab to see a household verdict.</p>
           )}
 
           <div className="card">
@@ -251,7 +252,7 @@ export default function LabelScan({ profiles, selectedId, onSelect, onClose }: P
                 </tr>
               </thead>
               <tbody>
-                {result.fields.map((f) => (
+                {unlocked.fields.map((f) => (
                   <tr key={f.key} className={f.dropped ? 'row-dropped' : ''}>
                     <td>{f.label}</td>
                     <td>{f.kept ? formatValue(f.value) : f.dropped ? `${formatValue(f.value)} (dropped)` : '—'}</td>
@@ -266,12 +267,12 @@ export default function LabelScan({ profiles, selectedId, onSelect, onClose }: P
           <div className="card">
             <h3>How it was routed</h3>
             <p className="hint">
-              {result.escalated
+              {unlocked.escalated
                 ? 'Escalated: a field was below 70% or the label was folded or hidden.'
                 : 'No escalation: every field read was confident.'}
             </p>
             <ul className="plain-list">
-              {result.calls.map((c, i) => (
+              {unlocked.calls.map((c, i) => (
                 <li key={i} className="call-row">
                   <div>
                     <strong>{c.served ?? c.model}</strong>
@@ -289,10 +290,7 @@ export default function LabelScan({ profiles, selectedId, onSelect, onClose }: P
             <button
               type="button"
               className="secondary"
-              onClick={() => {
-                setResult(null);
-                setView(null);
-              }}
+              onClick={() => setResult(null)}
             >
               Read another label
             </button>

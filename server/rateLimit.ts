@@ -1,0 +1,25 @@
+import type { RequestHandler } from 'express';
+import { RateLimiter } from '../shared/rateLimit';
+
+// ponytail: in-memory fixed windows; fine for one Render instance, move to a shared store if scaled out.
+export const limiters = {
+  lookup: new RateLimiter(60, 60_000), // 60 lookups a minute
+  labelMinute: new RateLimiter(10, 60_000), // 10 label reads a minute
+  labelDay: new RateLimiter(100, 86_400_000), // 100 label reads a day
+  onboarding: new RateLimiter(20, 60_000), // 20 onboarding calls a minute
+  checkout: new RateLimiter(10, 60_000), // 10 checkout orders a minute
+};
+
+/** Per-user rate limit middleware. Must run after requireUser. */
+export function rateLimit(...checks: RateLimiter[]): RequestHandler {
+  return (_req, res, next) => {
+    const key = String(res.locals.userId ?? 'anonymous');
+    for (const limiter of checks) {
+      if (!limiter.consume(key)) {
+        res.status(429).json({ error: 'Too many requests, try again shortly' });
+        return;
+      }
+    }
+    next();
+  };
+}

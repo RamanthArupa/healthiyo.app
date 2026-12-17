@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { onboardingFollowUps } from './onboarding';
 import { productLookup } from './product';
 import { labelRead } from './label';
+import { scanBarcode, creditsBalance } from './scan';
+import { createOrder, verifyPayment, razorpayWebhook } from './payments';
+import { limiters, rateLimit } from './rateLimit';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
@@ -41,18 +44,27 @@ export const requireUser: RequestHandler = async (req, res, next) => {
 };
 
 const app = express();
-// Webhook route (raw body) must be registered before express.json() — added in step 6.
+// The Razorpay webhook checks the HMAC over the raw body, so it must be registered before express.json().
+app.post('/api/webhooks/razorpay', express.raw({ type: '*/*' }), razorpayWebhook);
 app.use(express.json({ limit: '12mb' }));
 
 app.get('/api/hello', requireUser, (_req, res) => {
   res.json({ message: 'Hello from Healthiyo', userId: res.locals.userId });
 });
 
-app.post('/api/onboarding/followups', requireUser, onboardingFollowUps);
+app.post('/api/onboarding/followups', requireUser, rateLimit(limiters.onboarding), onboardingFollowUps);
 
-app.get('/api/product/:barcode', requireUser, productLookup);
+app.get('/api/product/:barcode', requireUser, rateLimit(limiters.lookup), productLookup);
 
-app.post('/api/label/read', requireUser, labelRead);
+app.post('/api/scan', requireUser, rateLimit(limiters.lookup), scanBarcode);
+
+app.get('/api/credits', requireUser, creditsBalance);
+
+app.post('/api/label/read', requireUser, rateLimit(limiters.labelMinute, limiters.labelDay), labelRead);
+
+app.post('/api/checkout/order', requireUser, rateLimit(limiters.checkout), createOrder);
+
+app.post('/api/checkout/verify', requireUser, verifyPayment);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });

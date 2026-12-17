@@ -12,6 +12,10 @@ import {
 } from '../shared/label';
 import { lookupProduct } from './product';
 import { recordModelCall, usageNumbers, type ModelCallKind } from './modelCalls';
+import { evaluateFood } from '../shared/foodVerdict';
+import { buildHousehold } from '../shared/household';
+import { scanRef } from '../shared/credits';
+import { creditsBalanceFor, gateFor, loadProfiles, saveScans } from './scan';
 
 const baseURL = process.env.LLM_BASE_URL;
 const apiKey = process.env.LLM_API_KEY;
@@ -214,6 +218,61 @@ export const labelRead: RequestHandler = async (req, res) => {
     }
   }
 
+  // Server computes the household verdict and decides the credit gate itself.
+  let household = null;
+  let gate: { unlocked: boolean; reason: string; balance: number };
+  try {
+    const profiles = await loadProfiles(ownerId);
+    if (profiles.length === 0) {
+      gate = { unlocked: true, reason: 'no_profiles', balance: await creditsBalanceFor(ownerId) };
+    } else {
+      const held = comparison?.verdictHeld === true;
+      household = buildHousehold(profiles, (p) => {
+        if (held) {
+          return {
+            status: 'mismatch' as const,
+            reason: 'Mismatch: nutrition panel was not read — verdict held. Photograph the nutrition panel.',
+            code: 'mismatch',
+            nutrients: [],
+            allergenWarning: null,
+            swapsBlocked: false,
+          };
+        }
+        return evaluateFood(label.food, profiles.find((x) => x.id === p.id)!.data);
+      });
+      const anyRed = household?.cards.some((c) => c.verdict.status === 'red') ?? false;
+      gate = await gateFor(ownerId, scanRef(barcode ?? label.food.name), anyRed);
+      if (gate.unlocked && household) {
+        await saveScans(
+          ownerId,
+          {
+            barcode,
+            source: 'label_photo',
+            product: {
+              name: label.food.name,
+              brand: typeof label.kept.brand === 'string' ? label.kept.brand : null,
+              kind: 'food',
+              ingredients: label.food.ingredients,
+              food: label.food,
+              scanId,
+            },
+          },
+          household.cards,
+        );
+      }
+    }
+  } catch (err) {
+    console.error('Label gate failed', err);
+    res.status(503).json({ error: 'Credits are not available' });
+    return;
+  }
+
+  if (!gate.unlocked) {
+    // Locked: the product name only, with a prompt to buy a pack.
+    res.json({ scanId, escalated: escalate, gate, locked: true, name: label.food.name });
+    return;
+  }
+
   const fields = LABEL_FIELD_KEYS.map((key) => ({
     key,
     label: LABEL_FIELD_LABELS[key],
@@ -233,6 +292,8 @@ export const labelRead: RequestHandler = async (req, res) => {
     dropped: label.dropped,
     comparison,
     db,
+    gate,
+    household,
     calls: [...initial, ...escalated].map((c) => ({
       model: c.modelRequested,
       served: c.modelServed,

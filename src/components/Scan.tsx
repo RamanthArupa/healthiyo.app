@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { evaluateFood, type FoodVerdict, type NutrientReading } from '../../shared/foodVerdict';
-import { evaluateCosmetic, type CosmeticVerdict } from '../../shared/cosmeticsVerdict';
-import { buildHousehold, type HouseholdView } from '../../shared/household';
+import type { FoodVerdict, FoodProduct, NutrientReading } from '../../shared/foodVerdict';
+import type { CosmeticVerdict } from '../../shared/cosmeticsVerdict';
+import type { HouseholdView } from '../../shared/household';
 import { possibleTriggers, splitLabelIngredients, triggerNotes, type ReactionRecord } from '../../shared/reactions';
-import type { ProductResult } from '../../shared/product';
+import type { ProductSource } from '../../shared/product';
 import type { ProfileRow } from '../lib/profiles';
 import type { ReactionDraft } from '../lib/reactions';
-import { api, supabase } from '../lib/supabase';
+import { api } from '../lib/supabase';
 import { readBarcodeFromImage } from '../lib/barcode';
 import LabelScan from './LabelScan';
 
@@ -18,11 +18,25 @@ interface Props {
   selectedId: string;
   onSelect: (id: string) => void;
   onFlagReaction: (draft: ReactionDraft) => void;
+  onCredits: (balance: number) => void;
+  onBuyCredits: () => void;
+}
+
+interface ScanProduct {
+  barcode: string;
+  name: string;
+  brand: string | null;
+  kind: 'food' | 'cosmetic';
+  source: ProductSource;
+  imageUrl?: string | null;
+  ingredients: string | null;
+  food?: FoodProduct;
 }
 
 interface ScanResult {
-  product: ProductResult;
-  view: HouseholdView<AnyVerdict> | null;
+  product: ScanProduct;
+  gate: { unlocked: boolean; reason: string; balance: number };
+  household: HouseholdView<AnyVerdict> | null;
 }
 
 const SPEAK_KEY = 'healthiyo.speak';
@@ -34,6 +48,12 @@ const NUTRIENT_NAMES: Record<string, string> = {
   salt: 'Salt',
 };
 
+const GATE_LINE: Record<string, string> = {
+  paid: '1 credit used',
+  already_paid: 'Free — same product scanned again this hour',
+  free_red: 'Free — red results are never hidden',
+};
+
 function speakHeadline(text: string) {
   if (!('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
@@ -42,7 +62,7 @@ function speakHeadline(text: string) {
   window.speechSynthesis.speak(utterance);
 }
 
-export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction }: Props) {
+export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits }: Props) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -88,7 +108,10 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       setBusy(true);
       setError('');
       try {
-        const res = await api(`/api/product/${code}`);
+        const res = await api('/api/scan', {
+          method: 'POST',
+          body: JSON.stringify({ barcode: code }),
+        });
         if (res.status === 404) {
           setResult(null);
           setError('Product not found in Open Food Facts or Open Beauty Facts.');
@@ -96,45 +119,14 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         }
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
-          throw new Error(body.error ?? `Lookup failed (${res.status})`);
+          throw new Error(body.error ?? `Scan failed (${res.status})`);
         }
-        const product = (await res.json()) as ProductResult;
-
-        let view: HouseholdView<AnyVerdict> | null = null;
-        if (product.kind === 'food' && product.food && profiles.length > 0) {
-          view = buildHousehold(profiles, (p) => {
-            const profile = profiles.find((x) => x.id === p.id)!;
-            return evaluateFood(product.food!, profile.data);
-          });
-        } else if (product.kind === 'cosmetic' && profiles.length > 0) {
-          view = buildHousehold(profiles, (p) => {
-            const profile = profiles.find((x) => x.id === p.id)!;
-            return evaluateCosmetic(product.ingredients, profile.data);
-          });
-        }
-        setResult({ product, view });
+        const body = (await res.json()) as ScanResult;
+        setResult(body);
         setTyped('');
-
-        if (view) {
-          if (speakOn) speakHeadline(`${view.headline}. ${view.strictest.reason}`);
-          if (supabase) {
-            const rows = view.cards.map((c) => ({
-              profile_id: c.profileId,
-              barcode: product.barcode,
-              source: product.source,
-              product: {
-                name: product.name,
-                brand: product.brand,
-                kind: product.kind,
-                ingredients: product.ingredients,
-                food: product.food,
-                imageUrl: product.imageUrl ?? null,
-              },
-              verdict: c.verdict,
-            }));
-            const { error: saveError } = await supabase.from('scans').insert(rows);
-            if (saveError) console.error('Failed to save scan', saveError);
-          }
+        onCredits(body.gate.balance);
+        if (body.gate.unlocked && body.household && speakOn) {
+          speakHeadline(`${body.household.headline}. ${body.household.strictest.reason}`);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -143,7 +135,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         setBusy(false);
       }
     },
-    [profiles, speakOn],
+    [onCredits, speakOn],
   );
 
   const captureFrame = useCallback(async () => {
@@ -205,11 +197,26 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     }
   };
 
-  const activeCard = result?.view
-    ? (result.view.cards.find((c) => c.profileId === selectedId) ?? result.view.cards.find((c) => c.profileId === result.view!.strictestProfileId)!)
+  if (labelMode) {
+    return (
+      <LabelScan
+        profiles={profiles}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        onCredits={onCredits}
+        onBuyCredits={onBuyCredits}
+        onClose={() => setLabelMode(false)}
+      />
+    );
+  }
+
+  const household = result?.gate.unlocked ? result.household : null;
+  const activeCard = household
+    ? (household.cards.find((c) => c.profileId === selectedId) ??
+      household.cards.find((c) => c.profileId === household.strictestProfileId)!)
     : null;
   const verdict = activeCard?.verdict ?? null;
-  const showingEveryone = selectedId === 'everyone' || !result?.view?.cards.some((c) => c.profileId === selectedId);
+  const showingEveryone = selectedId === 'everyone' || !household?.cards.some((c) => c.profileId === selectedId);
   const watchNotes =
     activeCard && result
       ? triggerNotes(
@@ -217,17 +224,6 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           `${result.product.name} ${result.product.ingredients ?? ''}`,
         )
       : [];
-
-  if (labelMode) {
-    return (
-      <LabelScan
-        profiles={profiles}
-        selectedId={selectedId}
-        onSelect={onSelect}
-        onClose={() => setLabelMode(false)}
-      />
-    );
-  }
 
   return (
     <section>
@@ -292,12 +288,23 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             {result.product.brand ? ` · ${result.product.brand}` : ''}
           </p>
 
-          {result.view && verdict && activeCard ? (
+          {!result.gate.unlocked ? (
+            <div className="verdict-box locked-box">
+              <p className="verdict-reason">Buy a scan pack to see the verdict for this product.</p>
+              <p className="hint">Red results are always shown free — this one is not red.</p>
+              <div className="inline-row">
+                <button type="button" onClick={onBuyCredits}>
+                  Buy a pack
+                </button>
+              </div>
+              <p className="hint">{result.gate.balance} credits left</p>
+            </div>
+          ) : household && verdict && activeCard ? (
             <>
-              <h2 className={`headline status-${result.view.strictest.status}`}>{result.view.headline}</h2>
+              <h2 className={`headline status-${household.strictest.status}`}>{household.headline}</h2>
 
               <div className="chips" role="group" aria-label="Verdict per person">
-                {result.view.cards.map((c) => (
+                {household.cards.map((c) => (
                   <button
                     key={c.profileId}
                     type="button"
@@ -342,11 +349,11 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                 )}
               </div>
 
-              {'nutrients' in verdict && verdict.nutrients.length > 0 && (
+              {'nutrients' in verdict && (verdict as FoodVerdict).nutrients.length > 0 && (
                 <div className="nutrient-table">
                   <p className="field-label">Nutrient bands (per 100)</p>
                   <ul className="plain-list">
-                    {verdict.nutrients.map((r: NutrientReading) => (
+                    {(verdict as FoodVerdict).nutrients.map((r: NutrientReading) => (
                       <li key={r.nutrient} className="nutrient-row">
                         <span>{NUTRIENT_NAMES[r.nutrient] ?? r.nutrient}</span>
                         <span>{r.value} g</span>
@@ -376,14 +383,13 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                   </button>
                 </div>
               )}
+
+              <p className="hint credits-line">
+                {GATE_LINE[result.gate.reason] ?? ''} · {result.gate.balance} credits left
+              </p>
             </>
           ) : (
-            <div>
-              <h2>{result.product.name}</h2>
-              {profiles.length === 0 && (
-                <p className="hint">Add a profile on the Profiles tab to see a household verdict.</p>
-              )}
-            </div>
+            <p className="hint">Add a profile on the Profiles tab to see a household verdict.</p>
           )}
         </article>
       )}

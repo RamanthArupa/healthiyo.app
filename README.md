@@ -14,7 +14,7 @@ This repository is being built step by step from `nexus-build-brief.md`.
 - [x] Step 4: barcode scan (zxing-wasm, camera/photo/typed), OFF+OBF lookup (food wins), household card, speech
 - [x] Step 5: cosmetics rules, history, reaction log, patterns and likely triggers, routing messages
 - [x] Step 6: label photo reading with confidence and escalation, routing panel
-- [ ] Step 7: credits, Razorpay, rate limits
+- [x] Step 7: credits ledger + scan_gate on the server, Razorpay test checkout + webhook, rate limits, Save/Account tab
 - [ ] Step 8: Coming soon, README, polish
 
 ## Stack
