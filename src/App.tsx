@@ -8,6 +8,7 @@ import Profiles from './components/Profiles';
 import Scan from './components/Scan';
 import History from './components/History';
 import ReactionForm from './components/ReactionForm';
+import RoutingPanel from './components/RoutingPanel';
 
 type Tab = 'scan' | 'history' | 'profiles' | 'save';
 
@@ -27,6 +28,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string>('everyone');
   const [editing, setEditing] = useState<ProfileRow | 'new' | null>(null);
   const [reactionDraft, setReactionDraft] = useState<ReactionDraft | null>(null);
+  const [showRouting, setShowRouting] = useState(false);
 
   const loadProfiles = useCallback(async () => {
     const rows = await listProfiles();
@@ -76,6 +78,10 @@ export default function App() {
         }}
       />
     );
+  }
+
+  if (showRouting) {
+    return <RoutingPanel onClose={() => setShowRouting(false)} />;
   }
 
   if (reactionDraft) {
@@ -156,6 +162,11 @@ export default function App() {
           <div className="card">
             <h2>Save your account</h2>
             <p>Saving your account and scan credits arrive in a later step.</p>
+            <div className="inline-row">
+              <button type="button" className="secondary" onClick={() => setShowRouting(true)}>
+                Routing panel
+              </button>
+            </div>
           </div>
         )}
 

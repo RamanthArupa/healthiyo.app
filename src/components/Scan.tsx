@@ -8,6 +8,7 @@ import type { ProfileRow } from '../lib/profiles';
 import type { ReactionDraft } from '../lib/reactions';
 import { api, supabase } from '../lib/supabase';
 import { readBarcodeFromImage } from '../lib/barcode';
+import LabelScan from './LabelScan';
 
 type AnyVerdict = FoodVerdict | CosmeticVerdict;
 
@@ -48,6 +49,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const [result, setResult] = useState<ScanResult | null>(null);
   const [cameraOn, setCameraOn] = useState(false);
   const [speakOn, setSpeakOn] = useState(() => localStorage.getItem(SPEAK_KEY) !== 'off');
+  const [labelMode, setLabelMode] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -216,6 +218,17 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         )
       : [];
 
+  if (labelMode) {
+    return (
+      <LabelScan
+        profiles={profiles}
+        selectedId={selectedId}
+        onSelect={onSelect}
+        onClose={() => setLabelMode(false)}
+      />
+    );
+  }
+
   return (
     <section>
       <div className="card">
@@ -262,9 +275,14 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           </button>
         </div>
 
+        <div className="inline-row">
+          <button type="button" className="secondary" onClick={() => setLabelMode(true)} disabled={busy}>
+            Photograph the label
+          </button>
+        </div>
+
         {busy && <p className="hint">Looking up…</p>}
         {error && <p className="error" role="alert">{error}</p>}
-        <p className="hint">“Photograph the label” arrives in a later step.</p>
       </div>
 
       {result && (

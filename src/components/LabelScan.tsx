@@ -1,0 +1,307 @@
+import { useState } from 'react';
+import { evaluateFood, type FoodVerdict } from '../../shared/foodVerdict';
+import { buildHousehold, type HouseholdView } from '../../shared/household';
+import type { ProfileRow } from '../lib/profiles';
+import { supabase } from '../lib/supabase';
+import { callLabelRead, type LabelResponse } from '../lib/label';
+import { shrinkImage } from '../lib/image';
+import { readBarcodeFromImage } from '../lib/barcode';
+
+interface Props {
+  profiles: ProfileRow[];
+  selectedId: string;
+  onSelect: (id: string) => void;
+  onClose: () => void;
+}
+
+type SlotKind = 'nutrition' | 'ingredients' | 'barcode';
+
+const SLOTS: { kind: SlotKind; label: string }[] = [
+  { kind: 'nutrition', label: 'Nutrition panel' },
+  { kind: 'ingredients', label: 'Ingredients' },
+  { kind: 'barcode', label: 'Barcode (optional)' },
+];
+
+function formatValue(v: unknown): string {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  return String(v);
+}
+
+function formatCost(c: number | null): string {
+  return c === null ? '—' : `$${c.toFixed(5)}`;
+}
+
+export default function LabelScan({ profiles, selectedId, onSelect, onClose }: Props) {
+  const [photos, setPhotos] = useState<Partial<Record<SlotKind, string>>>({});
+  const [barcode, setBarcode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState<LabelResponse | null>(null);
+  const [view, setView] = useState<HouseholdView<FoodVerdict> | null>(null);
+
+  const onPhoto = async (kind: SlotKind, file: File | undefined) => {
+    if (!file) return;
+    setError('');
+    try {
+      const dataUrl = await shrinkImage(file);
+      setPhotos((p) => ({ ...p, [kind]: dataUrl }));
+      if (kind === 'barcode') {
+        const code = await readBarcodeFromImage(file).catch(() => null);
+        if (code) setBarcode(code);
+      }
+    } catch {
+      setError('Could not read that photo.');
+    }
+  };
+
+  const readLabel = async () => {
+    const images = SLOTS.filter((s) => photos[s.kind]).map((s) => ({ kind: s.kind, dataUrl: photos[s.kind] as string }));
+    if (images.length === 0) {
+      setError('Add at least one photo.');
+      return;
+    }
+    const code = barcode.replace(/\D/g, '');
+    setBusy(true);
+    setError('');
+    try {
+      const res = await callLabelRead(images, /^\d{8,14}$/.test(code) ? code : null);
+      setResult(res);
+
+      let household: HouseholdView<FoodVerdict>;
+      if (res.comparison?.verdictHeld) {
+        household = buildHousehold(profiles, () => ({
+          status: 'mismatch' as const,
+          reason: 'Mismatch: nutrition panel was not read — verdict held. Photograph the nutrition panel.',
+          code: 'mismatch',
+          nutrients: [],
+          allergenWarning: null,
+          swapsBlocked: false,
+        }))!;
+      } else {
+        household = buildHousehold(profiles, (p) => {
+          const profile = profiles.find((x) => x.id === p.id)!;
+          return evaluateFood(res.food, profile.data);
+        })!;
+      }
+      setView(household);
+
+      if (household && supabase) {
+        const rows = household.cards.map((c) => ({
+          profile_id: c.profileId,
+          barcode: code || null,
+          source: 'label_photo',
+          product: {
+            name: res.food.name,
+            brand: typeof res.kept.brand === 'string' ? res.kept.brand : null,
+            kind: 'food',
+            ingredients: res.food.ingredients,
+            food: res.food,
+            scanId: res.scanId,
+          },
+          verdict: c.verdict,
+        }));
+        const { error: saveError } = await supabase.from('scans').insert(rows);
+        if (saveError) console.error('Failed to save label scan', saveError);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const activeCard = view
+    ? (view.cards.find((c) => c.profileId === selectedId) ?? view.cards.find((c) => c.profileId === view.strictestProfileId)!)
+    : null;
+  const showingEveryone = selectedId === 'everyone' || !view?.cards.some((c) => c.profileId === selectedId);
+
+  return (
+    <div className="sheet">
+      <div className="sheet-head">
+        <button type="button" className="link-btn" onClick={onClose}>
+          Back
+        </button>
+        <span className="step-count">Photograph the label</span>
+      </div>
+
+      {!result && (
+        <>
+          <p className="hint">Take up to 3 photos. Each is shrunk to 1280 px before it leaves your phone.</p>
+          {SLOTS.map((slot) => (
+            <div key={slot.kind} className="photo-slot">
+              <label className="field-label">{slot.label}</label>
+              {photos[slot.kind] ? (
+                <div className="photo-preview">
+                  <img src={photos[slot.kind]} alt={slot.label} />
+                  <button
+                    type="button"
+                    className="link-btn danger"
+                    onClick={() => setPhotos((p) => ({ ...p, [slot.kind]: undefined }))}
+                  >
+                    Remove
+                  </button>
+                </div>
+              ) : (
+                <label className="btn-file full-width">
+                  Take or choose photo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    hidden
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      void onPhoto(slot.kind, file);
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+          ))}
+
+          <label className="field-label" htmlFor="label-barcode">
+            Barcode (optional, for database check)
+          </label>
+          <input
+            id="label-barcode"
+            inputMode="numeric"
+            value={barcode}
+            placeholder="e.g. 3017620422003"
+            onChange={(e) => setBarcode(e.target.value)}
+          />
+
+          {error && <p className="error" role="alert">{error}</p>}
+
+          <div className="nav-row">
+            <button type="button" className="secondary" onClick={onClose} disabled={busy}>
+              Cancel
+            </button>
+            <button type="button" onClick={() => void readLabel()} disabled={busy}>
+              {busy ? 'Reading…' : 'Read label'}
+            </button>
+          </div>
+        </>
+      )}
+
+      {result && (
+        <>
+          {result.comparison?.mismatch && (
+            <div className="routing-box routing-see_doctor" role="alert">
+              <strong>{result.comparison.verdictHeld ? 'Verdict held — mismatch' : 'Mismatch with the database'}</strong>
+              <p>{result.comparison.differences.join('; ')}. The pack wins.</p>
+            </div>
+          )}
+
+          {view && activeCard && (
+            <div className="card result-card">
+              <h2 className={`headline status-${view.strictest.status}`}>{view.headline}</h2>
+              <div className="chips" role="group" aria-label="Verdict per person">
+                {view.cards.map((c) => (
+                  <button
+                    key={c.profileId}
+                    type="button"
+                    className={`chip-btn person-chip${!showingEveryone && selectedId === c.profileId ? ' selected' : ''}`}
+                    onClick={() => onSelect(!showingEveryone && selectedId === c.profileId ? 'everyone' : c.profileId)}
+                  >
+                    <span className={`dot status-bg-${c.verdict.status}`} aria-hidden="true" />
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              <div className={`verdict-box status-border-${activeCard.verdict.status}`}>
+                <p className="verdict-for">
+                  {showingEveryone ? `Strictest: ${activeCard.label}` : activeCard.label} —{' '}
+                  <strong className={`status-${activeCard.verdict.status}`}>{activeCard.verdict.status.replace('_', ' ')}</strong>
+                </p>
+                <p className="verdict-reason">{activeCard.verdict.reason}</p>
+                {activeCard.verdict.saltWorking && (
+                  <p className="hint">Salt working: {activeCard.verdict.saltWorking}</p>
+                )}
+                {activeCard.verdict.allergenWarning && (
+                  <p className="warning-line">Allergen warning: {activeCard.verdict.allergenWarning}</p>
+                )}
+                {result.foldedOrHidden && (
+                  <p className="hint">The label was folded or partly hidden, so allergens can't be verified.</p>
+                )}
+              </div>
+              {activeCard.verdict.nutrients.length > 0 && (
+                <ul className="plain-list">
+                  {activeCard.verdict.nutrients.map((r) => (
+                    <li key={r.nutrient} className="nutrient-row">
+                      <span>{r.nutrient}</span>
+                      <span>{r.value} g</span>
+                      <span className={`band status-bg-${r.band}`}>{r.band}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <div className="card">
+            <h3>Confidence table</h3>
+            <table className="confidence-table">
+              <thead>
+                <tr>
+                  <th>Field</th>
+                  <th>Read</th>
+                  <th>Confidence</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.fields.map((f) => (
+                  <tr key={f.key} className={f.dropped ? 'row-dropped' : ''}>
+                    <td>{f.label}</td>
+                    <td>{f.kept ? formatValue(f.value) : f.dropped ? `${formatValue(f.value)} (dropped)` : '—'}</td>
+                    <td>{f.confidence > 0 || f.value !== null ? `${Math.round(f.confidence * 100)}%` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="hint">Fields below 70% after the merge are dropped, never guessed.</p>
+          </div>
+
+          <div className="card">
+            <h3>How it was routed</h3>
+            <p className="hint">
+              {result.escalated
+                ? 'Escalated: a field was below 70% or the label was folded or hidden.'
+                : 'No escalation: every field read was confident.'}
+            </p>
+            <ul className="plain-list">
+              {result.calls.map((c, i) => (
+                <li key={i} className="call-row">
+                  <div>
+                    <strong>{c.served ?? c.model}</strong>
+                    <span className="hint"> ({c.kind === 'label_escalate' ? 'escalate' : 'first pass'} · requested {c.model})</span>
+                  </div>
+                  <div className="hint">
+                    {c.promptTokens ?? '—'} in / {c.completionTokens ?? '—'} out · {formatCost(c.costUsd)} · {c.latencyMs} ms
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="nav-row">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setResult(null);
+                setView(null);
+              }}
+            >
+              Read another label
+            </button>
+            <button type="button" onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

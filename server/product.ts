@@ -121,6 +121,20 @@ function mapCosmetic(barcode: string, p: OffProduct): ProductResult {
 }
 
 /** Looks up a barcode on Open Food Facts and Open Beauty Facts at once; food wins. */
+export async function lookupProduct(barcode: string): Promise<ProductResult | null> {
+  const [off, obf] = await Promise.allSettled([
+    fetchProduct('world.openfoodfacts.org', barcode, OFF_FIELDS),
+    fetchProduct('world.openbeautyfacts.org', barcode, OBF_FIELDS),
+  ]);
+
+  if (off.status === 'fulfilled' && off.value) return mapFood(barcode, off.value);
+  if (obf.status === 'fulfilled' && obf.value) return mapCosmetic(barcode, obf.value);
+  if (off.status === 'rejected' && obf.status === 'rejected') {
+    throw new Error('Product database is unreachable');
+  }
+  return null;
+}
+
 export const productLookup: RequestHandler = async (req, res) => {
   const barcode = String(req.params.barcode ?? '').replace(/\D/g, '');
   if (!/^\d{8,14}$/.test(barcode)) {
@@ -128,23 +142,15 @@ export const productLookup: RequestHandler = async (req, res) => {
     return;
   }
 
-  const [off, obf] = await Promise.allSettled([
-    fetchProduct('world.openfoodfacts.org', barcode, OFF_FIELDS),
-    fetchProduct('world.openbeautyfacts.org', barcode, OBF_FIELDS),
-  ]);
-
-  if (off.status === 'fulfilled' && off.value) {
-    res.json(mapFood(barcode, off.value));
-    return;
-  }
-  if (obf.status === 'fulfilled' && obf.value) {
-    res.json(mapCosmetic(barcode, obf.value));
-    return;
-  }
-  if (off.status === 'rejected' && obf.status === 'rejected') {
-    console.error('Product lookup failed', off.reason, obf.reason);
+  try {
+    const product = await lookupProduct(barcode);
+    if (!product) {
+      res.status(404).json({ error: 'Product not found' });
+      return;
+    }
+    res.json(product);
+  } catch (err) {
+    console.error('Product lookup failed', err);
     res.status(502).json({ error: 'Product database is unreachable' });
-    return;
   }
-  res.status(404).json({ error: 'Product not found' });
 };

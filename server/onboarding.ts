@@ -1,5 +1,6 @@
 import OpenAI from 'openai';
 import type { RequestHandler } from 'express';
+import { recordModelCall, usageNumbers } from './modelCalls';
 import {
   AGE_BANDS,
   ALLERGIES,
@@ -77,22 +78,34 @@ export const onboardingFollowUps: RequestHandler = async (req, res) => {
     return;
   }
 
+  const started = Date.now();
   try {
-    const completion = await client.chat.completions.create({
-      model,
-      temperature: 0,
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify(draft) },
-      ],
-      response_format: {
-        type: 'json_schema',
-        json_schema: { name: 'follow_up_questions', strict: true, schema: followUpSchema },
-      },
-    });
+    const { data: completion, response } = await client.chat.completions
+      .create({
+        model,
+        temperature: 0,
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: JSON.stringify(draft) },
+        ],
+        response_format: {
+          type: 'json_schema',
+          json_schema: { name: 'follow_up_questions', strict: true, schema: followUpSchema },
+        },
+      })
+      .withResponse();
     const content = completion.choices[0]?.message?.content ?? '';
     const parsed: unknown = JSON.parse(content);
     res.json({ questions: sanitizeFollowUps(parsed) });
+    await recordModelCall({
+      ownerId: res.locals.userId,
+      kind: 'onboarding',
+      modelRequested: model,
+      modelServed: response.headers.get('x-firerouter-served-model') ?? completion.model ?? null,
+      ...usageNumbers(completion.usage),
+      latencyMs: Date.now() - started,
+      escalated: false,
+    });
   } catch (err) {
     console.error('Onboarding follow-up model call failed', err);
     res.json({ questions: [] });

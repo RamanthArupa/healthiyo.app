@@ -13,7 +13,7 @@ This repository is being built step by step from `nexus-build-brief.md`.
 - [x] Step 3: food verdict engine (section 6) with tests for every rule
 - [x] Step 4: barcode scan (zxing-wasm, camera/photo/typed), OFF+OBF lookup (food wins), household card, speech
 - [x] Step 5: cosmetics rules, history, reaction log, patterns and likely triggers, routing messages
-- [ ] Step 6: label photo reading + routing panel
+- [x] Step 6: label photo reading with confidence and escalation, routing panel
 - [ ] Step 7: credits, Razorpay, rate limits
 - [ ] Step 8: Coming soon, README, polish
 
@@ -28,6 +28,7 @@ Vite + React + TypeScript PWA, Node 22 + Express on Render (Starter, Frankfurt),
 1. Create a project in region `eu-central-1`.
 2. Run the migrations in order in the SQL editor (or with the Supabase CLI):
    - `supabase/migrations/0001_init.sql`
+   - `supabase/migrations/0002_model_calls.sql`
 3. In Authentication → Sign In / Providers, turn on **Allow anonymous sign-ins**. Optionally turn on CAPTCHA for anonymous sign-ups.
 4. Copy the project URL and publishable key into your env file (see `.env.example`). The secret key is server-only.
 
