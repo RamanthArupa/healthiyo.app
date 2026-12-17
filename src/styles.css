@@ -488,6 +488,90 @@ textarea {
   margin: 1.5rem 0 0.5rem;
 }
 
+.two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.routing-box {
+  border-radius: 10px;
+  padding: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.routing-emergency {
+  background: #fdecea;
+  border: 1px solid var(--red);
+  color: var(--red);
+}
+
+.routing-see_doctor {
+  background: #fff4e5;
+  border: 1px solid var(--amber);
+  color: var(--amber);
+}
+
+.routing-box p {
+  margin: 0.3rem 0 0;
+}
+
+.pattern-box {
+  background: #fff8e1;
+  border-radius: 10px;
+  padding: 0.65rem;
+  margin-top: 0.6rem;
+}
+
+.pattern-box p {
+  margin: 0.2rem 0;
+}
+
+.pattern-row {
+  margin-bottom: 0.5rem;
+}
+
+.week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.week-nav button {
+  min-height: 36px;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.history-row:first-of-type {
+  border-top: 0;
+}
+
+.history-row p {
+  margin: 0.15rem 0 0;
+}
+
+.reaction-item {
+  margin-bottom: 0.4rem;
+}
+
+.watch-note {
+  color: var(--muted);
+  font-style: italic;
+  margin-top: 0.3rem;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

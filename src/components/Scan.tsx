@@ -1,20 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { evaluateFood, type FoodVerdict, type NutrientReading } from '../../shared/foodVerdict';
+import { evaluateCosmetic, type CosmeticVerdict } from '../../shared/cosmeticsVerdict';
 import { buildHousehold, type HouseholdView } from '../../shared/household';
+import { possibleTriggers, splitLabelIngredients, triggerNotes, type ReactionRecord } from '../../shared/reactions';
 import type { ProductResult } from '../../shared/product';
 import type { ProfileRow } from '../lib/profiles';
+import type { ReactionDraft } from '../lib/reactions';
 import { api, supabase } from '../lib/supabase';
 import { readBarcodeFromImage } from '../lib/barcode';
 
+type AnyVerdict = FoodVerdict | CosmeticVerdict;
+
 interface Props {
   profiles: ProfileRow[];
+  reactions: ReactionRecord[];
   selectedId: string;
   onSelect: (id: string) => void;
+  onFlagReaction: (draft: ReactionDraft) => void;
 }
 
 interface ScanResult {
   product: ProductResult;
-  view: HouseholdView<FoodVerdict> | null;
+  view: HouseholdView<AnyVerdict> | null;
 }
 
 const SPEAK_KEY = 'healthiyo.speak';
@@ -34,7 +41,7 @@ function speakHeadline(text: string) {
   window.speechSynthesis.speak(utterance);
 }
 
-export default function Scan({ profiles, selectedId, onSelect }: Props) {
+export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction }: Props) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -91,11 +98,16 @@ export default function Scan({ profiles, selectedId, onSelect }: Props) {
         }
         const product = (await res.json()) as ProductResult;
 
-        let view: HouseholdView<FoodVerdict> | null = null;
+        let view: HouseholdView<AnyVerdict> | null = null;
         if (product.kind === 'food' && product.food && profiles.length > 0) {
           view = buildHousehold(profiles, (p) => {
             const profile = profiles.find((x) => x.id === p.id)!;
             return evaluateFood(product.food!, profile.data);
+          });
+        } else if (product.kind === 'cosmetic' && profiles.length > 0) {
+          view = buildHousehold(profiles, (p) => {
+            const profile = profiles.find((x) => x.id === p.id)!;
+            return evaluateCosmetic(product.ingredients, profile.data);
           });
         }
         setResult({ product, view });
@@ -196,6 +208,13 @@ export default function Scan({ profiles, selectedId, onSelect }: Props) {
     : null;
   const verdict = activeCard?.verdict ?? null;
   const showingEveryone = selectedId === 'everyone' || !result?.view?.cards.some((c) => c.profileId === selectedId);
+  const watchNotes =
+    activeCard && result
+      ? triggerNotes(
+          possibleTriggers(reactions.filter((r) => r.profileId === activeCard.profileId)),
+          `${result.product.name} ${result.product.ingredients ?? ''}`,
+        )
+      : [];
 
   return (
     <section>
@@ -279,7 +298,9 @@ export default function Scan({ profiles, selectedId, onSelect }: Props) {
                   <strong className={`status-${verdict.status}`}>{verdict.status.replace('_', ' ')}</strong>
                 </p>
                 <p className="verdict-reason">{verdict.reason}</p>
-                {verdict.saltWorking && <p className="hint">Salt working: {verdict.saltWorking}</p>}
+                {'saltWorking' in verdict && verdict.saltWorking && (
+                  <p className="hint">Salt working: {verdict.saltWorking}</p>
+                )}
                 {verdict.allergenWarning && <p className="warning-line">Allergen warning: {verdict.allergenWarning}</p>}
                 {verdict.status === 'cant_verify' && (
                   <p className="hint">Swaps are blocked until the allergen panel is verified.</p>
@@ -287,9 +308,23 @@ export default function Scan({ profiles, selectedId, onSelect }: Props) {
                 {verdict.status === 'no_data' && (
                   <p className="hint">No nutrient values were found for this product.</p>
                 )}
+                {'notes' in verdict && verdict.notes.length > 0 && (
+                  <ul className="plain-list">
+                    {verdict.notes.map((n) => (
+                      <li key={n} className="hint">Note: {n}</li>
+                    ))}
+                  </ul>
+                )}
+                {watchNotes.length > 0 && (
+                  <ul className="plain-list">
+                    {watchNotes.map((n) => (
+                      <li key={n} className="watch-note">{n}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
 
-              {verdict.nutrients.length > 0 && (
+              {'nutrients' in verdict && verdict.nutrients.length > 0 && (
                 <div className="nutrient-table">
                   <p className="field-label">Nutrient bands (per 100)</p>
                   <ul className="plain-list">
@@ -303,14 +338,31 @@ export default function Scan({ profiles, selectedId, onSelect }: Props) {
                   </ul>
                 </div>
               )}
+
+              {result.product.kind === 'food' && (
+                <div className="inline-row">
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() =>
+                      onFlagReaction({
+                        profileId: activeCard.profileId,
+                        foodName: result.product.name,
+                        source: 'scan',
+                        barcode: result.product.barcode,
+                        labelIngredients: splitLabelIngredients(result.product.ingredients),
+                      })
+                    }
+                  >
+                    Flag a reaction
+                  </button>
+                </div>
+              )}
             </>
           ) : (
             <div>
               <h2>{result.product.name}</h2>
-              {result.product.kind === 'cosmetic' && (
-                <p className="hint">Cosmetic verdicts arrive in the next step.</p>
-              )}
-              {result.product.kind === 'food' && profiles.length === 0 && (
+              {profiles.length === 0 && (
                 <p className="hint">Add a profile on the Profiles tab to see a household verdict.</p>
               )}
             </div>

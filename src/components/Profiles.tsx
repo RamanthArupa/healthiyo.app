@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   AGE_BAND_LABELS,
   ALLERGY_LABELS,
@@ -5,25 +6,59 @@ import {
   DIET_LABELS,
   GOAL_LABELS,
 } from '../../shared/profile';
-import { addDemoProfiles, deleteProfile, type ProfileRow } from '../lib/profiles';
+import {
+  REACTION_KIND_LABELS,
+  applyTriggerChoice,
+  patternCandidates,
+  type ReactionRecord,
+  type TriggerChoice,
+} from '../../shared/reactions';
+import { addDemoProfiles, deleteProfile, updateProfile, type ProfileRow } from '../lib/profiles';
 
 interface Props {
   profiles: ProfileRow[];
+  reactions: ReactionRecord[];
   onAdd: () => void;
   onEdit: (profile: ProfileRow) => void;
   onChanged: () => void;
+  onLogHomemade: (profileId: string) => void;
 }
 
-export default function Profiles({ profiles, onAdd, onEdit, onChanged }: Props) {
+export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged, onLogHomemade }: Props) {
+  const [error, setError] = useState('');
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
+
   const remove = async (profile: ProfileRow) => {
     if (!window.confirm(`Delete ${profile.label}? Their scans and reactions will be removed too.`)) return;
-    await deleteProfile(profile.id);
-    onChanged();
+    try {
+      await deleteProfile(profile.id);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const seedDemo = async () => {
-    await addDemoProfiles();
-    onChanged();
+    try {
+      await addDemoProfiles();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const choose = async (profile: ProfileRow, ingredient: string, choice: TriggerChoice) => {
+    try {
+      if (choice === 'not_now') {
+        setDismissed((prev) => new Set(prev).add(`${profile.id}:${ingredient}`));
+      } else {
+        const nextData = applyTriggerChoice(profile.data, ingredient, choice);
+        await updateProfile(profile.id, profile.label, nextData);
+        onChanged();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   return (
@@ -35,6 +70,8 @@ export default function Profiles({ profiles, onAdd, onEdit, onChanged }: Props) 
         </button>
       </div>
 
+      {error && <p className="error" role="alert">{error}</p>}
+
       {profiles.length === 0 && (
         <div className="card">
           <p>Add the people you shop for. Each profile gets its own verdict on every scan.</p>
@@ -42,7 +79,7 @@ export default function Profiles({ profiles, onAdd, onEdit, onChanged }: Props) 
             <button type="button" onClick={onAdd}>
               Add a profile
             </button>
-            <button type="button" className="secondary" onClick={seedDemo}>
+            <button type="button" className="secondary" onClick={() => void seedDemo()}>
               Load demo profiles
             </button>
           </div>
@@ -52,6 +89,11 @@ export default function Profiles({ profiles, onAdd, onEdit, onChanged }: Props) 
 
       {profiles.map((p) => {
         const d = p.data;
+        const profileReactions = reactions.filter((r) => r.profileId === p.id);
+        const existing = new Set(d.triggerFoods.map((t) => t.food.toLowerCase()));
+        const patterns = patternCandidates(profileReactions).filter(
+          (c) => !existing.has(c.ingredient) && !dismissed.has(`${p.id}:${c.ingredient}`),
+        );
         return (
           <article key={p.id} className="card">
             <div className="section-head">
@@ -70,6 +112,7 @@ export default function Profiles({ profiles, onAdd, onEdit, onChanged }: Props) 
             {d.goal !== 'none' && (
               <p><strong>Goal:</strong> {GOAL_LABELS[d.goal]}</p>
             )}
+
             {d.conditions.includes('eczema') && (
               <div className="sub-box">
                 <p className="field-label">Eczema trigger list</p>
@@ -84,8 +127,53 @@ export default function Profiles({ profiles, onAdd, onEdit, onChanged }: Props) 
                     ))}
                   </ul>
                 )}
+
+                {patterns.length > 0 && (
+                  <div className="pattern-box">
+                    <p className="field-label">Likely triggers</p>
+                    {patterns.map((c) => (
+                      <div key={c.ingredient} className="pattern-row">
+                        <p>
+                          <strong>{c.ingredient}</strong> appeared in {c.count} flagged foods ({c.foodNames.join(', ')}).
+                        </p>
+                        <div className="chips">
+                          <button type="button" className="secondary" onClick={() => void choose(p, c.ingredient, 'suspected')}>
+                            Suspected (amber)
+                          </button>
+                          <button type="button" className="secondary" onClick={() => void choose(p, c.ingredient, 'confirmed')}>
+                            Confirmed (red)
+                          </button>
+                          <button type="button" className="link-btn" onClick={() => void choose(p, c.ingredient, 'not_now')}>
+                            Not now
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
+
+            <div className="sub-box">
+              <p className="field-label">Reaction log</p>
+              {profileReactions.length === 0 ? (
+                <p className="hint">No reactions logged.</p>
+              ) : (
+                <ul className="plain-list">
+                  {profileReactions.map((r) => (
+                    <li key={r.id} className="reaction-item">
+                      <strong>{r.occurredOn}</strong> — {r.foodName}: {r.kinds.map((k) => REACTION_KIND_LABELS[k]).join(', ')}
+                      {r.hoursAfter !== null ? ` (${r.hoursAfter}h after)` : ''}
+                      {r.ingredients.length > 0 && <span className="hint"> · {r.ingredients.join(', ')}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button type="button" className="secondary" onClick={() => onLogHomemade(p.id)}>
+                Log a homemade dish
+              </button>
+            </div>
+
             <div className="inline-row">
               <button type="button" className="secondary" onClick={() => onEdit(p)}>
                 Edit
