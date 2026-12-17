@@ -1,6 +1,6 @@
 # Healthiyo
 
-A phone web app (installable PWA) that answers one question at the shop shelf: **"Is this safe for my family?"**
+A web app (installable PWA) that answers one question at the shop shelf: **"Is this safe for my family?"**
 
 Scan a food or cosmetic barcode, or photograph the label. Every family profile gets a red, amber or green verdict with exactly one reason. The headline card shows the strictest verdict and names the person it is about, for example "Red for Son".
 
