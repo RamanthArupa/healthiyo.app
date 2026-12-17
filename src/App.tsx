@@ -3,6 +3,7 @@ import { ensureUser, supabase } from './lib/supabase';
 import { listProfiles, type ProfileRow } from './lib/profiles';
 import Onboarding from './components/Onboarding';
 import Profiles from './components/Profiles';
+import Scan from './components/Scan';
 
 type Tab = 'scan' | 'history' | 'profiles' | 'save';
 
@@ -25,6 +26,7 @@ export default function App() {
     const rows = await listProfiles();
     setProfiles(rows);
     setSelectedId((current) => (current === 'everyone' || rows.some((r) => r.id === current) ? current : 'everyone'));
+    if (rows.length > 0) setTab((t) => (t === 'profiles' ? 'scan' : t));
   }, []);
 
   useEffect(() => {
@@ -89,10 +91,7 @@ export default function App() {
           />
         )}
         {ready && tab === 'scan' && (
-          <div className="card">
-            <h2>Scan</h2>
-            <p>Barcode and label scanning arrive in a later step.</p>
-          </div>
+          <Scan profiles={profiles} selectedId={selectedId} onSelect={setSelectedId} />
         )}
         {ready && tab === 'history' && (
           <div className="card">
@@ -106,6 +105,9 @@ export default function App() {
             <p>Saving your account and scan credits arrive in a later step.</p>
           </div>
         )}
+        <footer className="attribution">
+          Product data from Open Food Facts and Open Beauty Facts (ODbL). Not medical advice.
+        </footer>
       </main>
 
       <nav className="tabbar" aria-label="Main">

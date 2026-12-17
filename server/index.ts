@@ -5,6 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { onboardingFollowUps } from './onboarding';
+import { productLookup } from './product';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
@@ -47,6 +48,8 @@ app.get('/api/hello', requireUser, (_req, res) => {
 });
 
 app.post('/api/onboarding/followups', requireUser, onboardingFollowUps);
+
+app.get('/api/product/:barcode', requireUser, productLookup);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });

@@ -187,7 +187,7 @@ const ALLERGEN_TERMS: Record<Allergy, string[]> = {
   milk: ['milk', 'cream', 'butter', 'cheese', 'whey', 'casein', 'caseinate', 'lactose', 'yoghurt', 'yogurt', 'ghee', 'buttermilk'],
   egg: ['egg', 'albumen', 'ovalbumin', 'mayonnaise'],
   peanut: ['peanut', 'groundnut', 'arachis', 'monkey nut'],
-  tree_nuts: ['almond', 'hazelnut', 'walnut', 'cashew', 'pecan', 'pistachio', 'brazil nut', 'macadamia', 'praline', 'marzipan', 'pine nut', 'tree nut'],
+  tree_nuts: ['almond', 'hazelnut', 'walnut', 'cashew', 'pecan', 'pistachio', 'brazil nut', 'macadamia', 'praline', 'marzipan', 'pine nut', 'tree nut', 'nuts'],
   soy: ['soy', 'soya', 'tofu', 'edamame', 'tempeh', 'miso'],
   sesame: ['sesame', 'tahini', 'benne', 'gomashio'],
   fish: ['fish', 'anchovy', 'sardine', 'tuna', 'salmon', 'cod', 'haddock', 'mackerel', 'trout', 'herring', 'hake', 'pollock', 'tilapia', 'carp', 'worcestershire'],

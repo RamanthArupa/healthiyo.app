@@ -11,7 +11,7 @@ This repository is being built step by step from `nexus-build-brief.md`.
 - [x] Step 1: repo, MIT licence, Vite PWA + Express skeleton, Supabase migrations, anonymous guest sign-in, Render blueprint
 - [x] Step 2: profiles + onboarding (5 questions, model follow-ups, demo profiles)
 - [x] Step 3: food verdict engine (section 6) with tests for every rule
-- [ ] Step 4: barcode scan + product lookup + household card
+- [x] Step 4: barcode scan (zxing-wasm, camera/photo/typed), OFF+OBF lookup (food wins), household card, speech
 - [ ] Step 5: cosmetics, history, reactions, patterns
 - [ ] Step 6: label photo reading + routing panel
 - [ ] Step 7: credits, Razorpay, rate limits

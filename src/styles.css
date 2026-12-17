@@ -326,6 +326,168 @@ textarea {
   margin-top: 1.5rem;
 }
 
+.status-red {
+  color: var(--red);
+}
+
+.status-amber {
+  color: var(--amber);
+}
+
+.status-green {
+  color: var(--green);
+}
+
+.status-no_data,
+.status-cant_verify,
+.status-mismatch {
+  color: var(--ink);
+}
+
+.status-bg-red {
+  background: var(--red);
+  color: #fff;
+}
+
+.status-bg-amber {
+  background: var(--amber);
+  color: #fff;
+}
+
+.status-bg-green {
+  background: var(--green);
+  color: #fff;
+}
+
+.status-bg-no_data,
+.status-bg-cant_verify,
+.status-bg-mismatch {
+  background: #6b7280;
+  color: #fff;
+}
+
+.status-border-red {
+  border-left: 6px solid var(--red);
+}
+
+.status-border-amber {
+  border-left: 6px solid var(--amber);
+}
+
+.status-border-green {
+  border-left: 6px solid var(--green);
+}
+
+.status-border-no_data,
+.status-border-cant_verify,
+.status-border-mismatch {
+  border-left: 6px solid #6b7280;
+}
+
+.headline {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 1.5rem;
+}
+
+.product-line {
+  margin: 0 0 0.25rem;
+}
+
+.person-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.person-chip.selected {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px rgba(31, 122, 77, 0.25);
+}
+
+.dot {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.verdict-box {
+  background: #f7faf8;
+  border-radius: 10px;
+  padding: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.verdict-for {
+  margin: 0 0 0.25rem;
+  font-size: 0.9rem;
+}
+
+.verdict-reason {
+  margin: 0.2rem 0;
+  font-weight: 600;
+}
+
+.warning-line {
+  color: var(--amber);
+  font-weight: 600;
+  margin: 0.3rem 0;
+}
+
+.nutrient-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.25rem 0;
+}
+
+.band {
+  border-radius: 999px;
+  padding: 0.05rem 0.5rem;
+  font-size: 0.8rem;
+  text-transform: capitalize;
+}
+
+.camera-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.camera-video {
+  width: 100%;
+  border-radius: 10px;
+  background: #000;
+  max-height: 60vh;
+  object-fit: cover;
+}
+
+.btn-file {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.6rem 1rem;
+  min-height: 44px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.speak-toggle {
+  margin: 0;
+  font-weight: 400;
+  font-size: 0.9rem;
+}
+
+.attribution {
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-align: center;
+  margin: 1.5rem 0 0.5rem;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
