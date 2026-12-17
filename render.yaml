@@ -35,3 +35,8 @@ services:
         value: USD
       - key: OFF_USER_AGENT
         sync: false
+      # Browser build-time vars (baked into the PWA by Vite)
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_PUBLISHABLE_KEY
+        sync: false
