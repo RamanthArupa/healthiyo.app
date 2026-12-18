@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { caloriesLine } from '../../shared/calories';
 import type { ProfileRow } from '../lib/profiles';
 import { callLabelRead, type LabelApiResponse, type LabelResponse } from '../lib/label';
 import { shrinkImage } from '../lib/image';
@@ -79,6 +80,15 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
     ? (view.cards.find((c) => c.profileId === selectedId) ?? view.cards.find((c) => c.profileId === view.strictestProfileId)!)
     : null;
   const showingEveryone = selectedId === 'everyone' || !view?.cards.some((c) => c.profileId === selectedId);
+  // Display-only calories: adults only, never on a child's card, never in a verdict.
+  const calorieLine =
+    unlocked && view && activeCard
+      ? caloriesLine(unlocked.food, {
+          everyone: showingEveryone,
+          anyAdult: profiles.some((p) => p.data.ageBand === 'adult'),
+          shownIsAdult: profiles.find((p) => p.id === selectedId)?.data.ageBand === 'adult',
+        })
+      : null;
 
   return (
     <div className="sheet">
@@ -225,6 +235,7 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
                   ))}
                 </ul>
               )}
+              {calorieLine && <p className="hint">{calorieLine}</p>}
               <p className="hint credits-line">
                 {unlocked.gate.reason === 'already_paid'
                   ? 'Free — same product scanned again this hour'

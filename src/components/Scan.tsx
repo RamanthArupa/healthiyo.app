@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FoodVerdict, FoodProduct, NutrientReading } from '../../shared/foodVerdict';
 import type { CosmeticVerdict } from '../../shared/cosmeticsVerdict';
 import type { HouseholdView } from '../../shared/household';
+import { caloriesLine } from '../../shared/calories';
 import { possibleTriggers, splitLabelIngredients, triggerNotes, type ReactionRecord } from '../../shared/reactions';
 import type { ProductSource } from '../../shared/product';
 import type { ProfileRow } from '../lib/profiles';
@@ -224,6 +225,14 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           `${result.product.name} ${result.product.ingredients ?? ''}`,
         )
       : [];
+  // Display-only calories: adults only, never on a child's card, never in a verdict.
+  const calorieLine = result?.product.food
+    ? caloriesLine(result.product.food, {
+        everyone: showingEveryone,
+        anyAdult: profiles.some((p) => p.data.ageBand === 'adult'),
+        shownIsAdult: profiles.find((p) => p.id === selectedId)?.data.ageBand === 'adult',
+      })
+    : null;
 
   return (
     <section>
@@ -361,6 +370,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                       </li>
                     ))}
                   </ul>
+                  {calorieLine && <p className="hint">{calorieLine}</p>}
                 </div>
               )}
 

@@ -207,6 +207,7 @@ export default function App() {
             credits={credits}
             onCreditsChanged={() => void loadCredits()}
             onShowRouting={() => setShowRouting(true)}
+            onShowComingSoon={() => setShowComingSoon(true)}
           />
         )}
 

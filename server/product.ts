@@ -84,6 +84,7 @@ export function mapFood(barcode: string, p: OffProduct): ProductResult {
       salt: num(n.salt_100g),
       sodium: sodiumG !== undefined ? sodiumG * 1000 : undefined,
       energyKcal: num(n['energy-kcal_100g']),
+      energyKj: num(n['energy-kj_100g']),
       protein: num(n.proteins_100g),
       caffeineMg,
     },

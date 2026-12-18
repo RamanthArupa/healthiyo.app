@@ -6,6 +6,8 @@ Profiles cover allergies, eczema triggers, health conditions, diets, pregnancy a
 
 Verdicts are computed by code. Models are used only to read label photos and to turn free-text onboarding notes into the fixed profile options.
 
+The verdict rules live in rule packs under `shared/rulepacks/` (`core-food.ts`, `cosmetics.ts`); see `shared/rulepacks/README.md` for how to add one. Each pack reports findings with a step, weight, cared flag, status and reason; the engines in `shared/foodVerdict.ts` and `shared/cosmeticsVerdict.ts` keep the first-match-wins order. Future packs are listed on the app's Coming soon screen.
+
 ## Verdict rules
 
 ### Food
@@ -63,7 +65,7 @@ INCI ingredient list only.
 
 ### Supabase
 
-1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`.
+1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`, then `supabase/migrations/0003_events.sql`.
 2. Under Authentication, enable anonymous sign-ins, Email (for the save-account magic link), Google, and manual linking (so a guest can save the same account).
 3. Copy the project URL and publishable key into the env file. The secret key is server-only.
 
@@ -74,7 +76,7 @@ Copy `.env.example` to `.env` and fill in:
 - Supabase: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`
 - Models: `LLM_BASE_URL`, `LLM_API_KEY`, `MODEL_LABEL`, `MODEL_LABEL_ESCALATE`, `MODEL_ONBOARDING`
 - Payments: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `PAY_CURRENCY`
-- Other: `OFF_USER_AGENT`
+- Other: `OFF_USER_AGENT`, `SPONSORED_ENABLED` (off — reserved for sponsored swap placements)
 - Browser: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`
 
 No secrets are committed.
