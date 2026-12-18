@@ -11,6 +11,8 @@ import { scanBarcode, creditsBalance } from './scan';
 import { createOrder, verifyPayment, razorpayWebhook } from './payments';
 import { listMenus, createMenu, addDish, publishMenu, deleteMenu, publicMenu, unlockMenu } from './menus';
 import { limiters, rateLimit } from './rateLimit';
+import { admin } from './supabaseAdmin';
+import { isMenuExpired } from '../shared/menuCheck';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
@@ -84,11 +86,56 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** Open Graph tags for a public event menu, read server-side so link unfurlers see them. */
+async function menuOgTags(slug: string, origin: string): Promise<{ title: string; tags: string } | null> {
+  if (!admin) return null;
+  const { data } = await admin
+    .from('event_menus')
+    .select('title, event_date, venue_note')
+    .eq('slug', slug)
+    .maybeSingle();
+  if (!data || isMenuExpired(data.event_date)) return null;
+  const title = `${data.title} — menu`;
+  const description = `${data.event_date}${data.venue_note ? ` · ${data.venue_note}` : ''}. See the dishes and their listed allergens, then check every dish for your family.`;
+  const tags = [
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:title" content="${escapeHtml(title)}" />`,
+    `<meta property="og:description" content="${escapeHtml(description)}" />`,
+    `<meta property="og:url" content="${escapeHtml(`${origin}/m/${slug}`)}" />`,
+    `<meta name="twitter:card" content="summary" />`,
+  ].join('\n    ');
+  return { title, tags };
+}
+
 if (fs.existsSync(distDir)) {
+  const indexHtmlPath = path.join(distDir, 'index.html');
   app.use(express.static(distDir));
   app.use((req, res, next) => {
     if (req.method !== 'GET') return next();
-    res.sendFile(path.join(distDir, 'index.html'));
+    const slug = /^\/m\/([a-z0-9]{10})$/.exec(req.path)?.[1];
+    if (!slug) {
+      res.sendFile(indexHtmlPath);
+      return;
+    }
+    void (async () => {
+      try {
+        const og = await menuOgTags(slug, `${req.protocol}://${req.get('host')}`);
+        let html = await fs.promises.readFile(indexHtmlPath, 'utf8');
+        if (og) {
+          html = html
+            .replace('<title>Healthiyo</title>', `<title>${escapeHtml(og.title)}</title>`)
+            .replace('</head>', `    ${og.tags}\n  </head>`);
+          res.set('Cache-Control', 'public, max-age=60');
+        }
+        res.type('html').send(html);
+      } catch {
+        res.sendFile(indexHtmlPath);
+      }
+    })();
   });
 }
 
