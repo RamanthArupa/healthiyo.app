@@ -704,3 +704,18 @@ textarea {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+.qr-box {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.75rem;
+  width: max-content;
+  margin: 0.75rem 0;
+}
+
+.qr-box svg {
+  display: block;
+  width: 180px;
+  height: 180px;
+}

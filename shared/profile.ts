@@ -66,6 +66,8 @@ export interface ProfileData {
   conditions: Condition[];
   pregnant: boolean;
   allergies: Allergy[];
+  /** Allergies flagged severe (reacted badly or carries an adrenaline pen). */
+  severeAllergies: Allergy[];
   diets: Diet[];
   goal: Goal;
   triggerFoods: TriggerFood[];
@@ -103,6 +105,7 @@ export function emptyProfileData(ageBand: AgeBand = 'adult'): ProfileData {
     conditions: [],
     pregnant: false,
     allergies: [],
+    severeAllergies: [],
     diets: [],
     goal: 'none',
     triggerFoods: [],
@@ -129,6 +132,8 @@ export function normalizeProfileData(input: unknown): { ok: true; data: ProfileD
   const child = isChild(ageBand);
   const conditions = pickList(raw.conditions, CONDITIONS);
   const allergies = pickList(raw.allergies, ALLERGIES);
+  // Severe flags only make sense on allergies the profile actually has.
+  const severeAllergies = pickList(raw.severeAllergies, ALLERGIES).filter((a) => allergies.includes(a));
   const diets = pickList(raw.diets, DIETS);
   const goal = child ? 'none' : pickList([raw.goal], GOALS)[0] ?? 'none';
   const pregnant = !child && raw.pregnant === true;
@@ -153,7 +158,7 @@ export function normalizeProfileData(input: unknown): { ok: true; data: ProfileD
 
   return {
     ok: true,
-    data: { ageBand, conditions, pregnant, allergies, diets, goal, triggerFoods, notes },
+    data: { ageBand, conditions, pregnant, allergies, severeAllergies, diets, goal, triggerFoods, notes },
   };
 }
 
@@ -235,6 +240,7 @@ export const DEMO_PROFILES: { label: string; data: ProfileData }[] = [
       conditions: ['high_bp'],
       pregnant: false,
       allergies: [],
+      severeAllergies: [],
       diets: [],
       goal: 'none',
       triggerFoods: [],
@@ -248,6 +254,7 @@ export const DEMO_PROFILES: { label: string; data: ProfileData }[] = [
       conditions: ['diabetes'],
       pregnant: false,
       allergies: [],
+      severeAllergies: [],
       diets: [],
       goal: 'none',
       triggerFoods: [],
@@ -261,6 +268,7 @@ export const DEMO_PROFILES: { label: string; data: ProfileData }[] = [
       conditions: ['eczema'],
       pregnant: false,
       allergies: [],
+      severeAllergies: [],
       diets: [],
       goal: 'none',
       triggerFoods: [{ food: 'milk', status: 'suspected' }],

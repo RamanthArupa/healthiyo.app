@@ -54,6 +54,10 @@ INCI ingredient list only.
 - A chip per person shows their colour and opens that person's card.
 - A swap qualifies only if nobody gets red or can't-verify and nobody ends up worse off.
 
+### Event menus
+
+An organiser with a saved account publishes a menu once (up to 60 dishes, 10 menus a day) and shares a link with a QR code. A menu is gone 14 days after its event date. Guests open `/m/<slug>`, pay 1 credit once per household per menu, and every dish is then checked in their browser with the ingredient-based rules only — salt, sugar, fat and calories are never checked for menus, and profiles and results are never sent to the server. Profiles can flag an allergy as severe (reacted badly or carries an adrenaline pen); a severe allergy never gets a green dish, only "Made without <allergen>. Ask about cross-contact."
+
 ### Reaction log and patterns
 
 - Flag a food for one person from a scan, History or a homemade dish: reaction (eczema flare, rash or itch, stomach upset, swelling or breathing trouble, other), hours after eating, and ingredients (tick boxes from the label, or typed and split on commas and "and").
@@ -65,7 +69,7 @@ INCI ingredient list only.
 
 ### Supabase
 
-1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`, then `supabase/migrations/0003_events.sql`.
+1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`, then `supabase/migrations/0003_events.sql`, then `supabase/migrations/0004_event_menus.sql`.
 2. Under Authentication, enable anonymous sign-ins, Email (for the save-account magic link), Google, and manual linking (so a guest can save the same account).
 3. Copy the project URL and publishable key into the env file. The secret key is server-only.
 

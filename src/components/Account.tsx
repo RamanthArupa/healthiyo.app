@@ -9,6 +9,7 @@ interface Props {
   onCreditsChanged: () => void;
   onShowRouting: () => void;
   onShowComingSoon: () => void;
+  onShowMenus: () => void;
 }
 
 function loadRazorpay(): Promise<void> {
@@ -26,7 +27,7 @@ function loadRazorpay(): Promise<void> {
   });
 }
 
-export default function Account({ user, credits, onCreditsChanged, onShowRouting, onShowComingSoon }: Props) {
+export default function Account({ user, credits, onCreditsChanged, onShowRouting, onShowComingSoon, onShowMenus }: Props) {
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -174,6 +175,9 @@ export default function Account({ user, credits, onCreditsChanged, onShowRouting
           </button>
           <button type="button" className="secondary" onClick={onShowComingSoon}>
             Coming soon
+          </button>
+          <button type="button" className="secondary" onClick={onShowMenus}>
+            Event menus
           </button>
         </div>
       </div>

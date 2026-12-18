@@ -9,6 +9,7 @@ import { productLookup } from './product';
 import { labelRead } from './label';
 import { scanBarcode, creditsBalance } from './scan';
 import { createOrder, verifyPayment, razorpayWebhook } from './payments';
+import { listMenus, createMenu, addDish, publishMenu, deleteMenu, publicMenu, unlockMenu } from './menus';
 import { limiters, rateLimit } from './rateLimit';
 
 const PORT = Number(process.env.PORT ?? 3000);
@@ -40,6 +41,8 @@ export const requireUser: RequestHandler = async (req, res, next) => {
     return;
   }
   res.locals.userId = sub;
+  // Anonymous guest sessions are valid tokens; some endpoints refuse them.
+  res.locals.isAnonymous = (data?.claims as Record<string, unknown> | undefined)?.is_anonymous === true;
   next();
 };
 
@@ -65,6 +68,17 @@ app.post('/api/label/read', requireUser, rateLimit(limiters.labelMinute, limiter
 app.post('/api/checkout/order', requireUser, rateLimit(limiters.checkout), createOrder);
 
 app.post('/api/checkout/verify', requireUser, verifyPayment);
+
+// Event menus: organiser writes are server-enforced; the public read is unauthenticated.
+app.get('/api/menus', requireUser, listMenus);
+app.post('/api/menus', requireUser, rateLimit(limiters.menuCreate), createMenu);
+app.post('/api/menus/:id/dishes', requireUser, rateLimit(limiters.lookup), addDish);
+app.post('/api/menus/:id/publish', requireUser, publishMenu);
+app.delete('/api/menus/:id', requireUser, deleteMenu);
+
+app.get('/api/public/menu/:slug', publicMenu);
+
+app.post('/api/menu/:slug/unlock', requireUser, rateLimit(limiters.lookup), unlockMenu);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });

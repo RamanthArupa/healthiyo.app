@@ -12,8 +12,13 @@ import ReactionForm from './components/ReactionForm';
 import RoutingPanel from './components/RoutingPanel';
 import Account from './components/Account';
 import ComingSoon from './components/ComingSoon';
+import EventMenus from './components/EventMenus';
+import PublicMenu from './components/PublicMenu';
 
 type Tab = 'scan' | 'history' | 'profiles' | 'save';
+
+/** /m/<slug> serves the public event menu page; anything else is the app. */
+const MENU_SLUG = /^\/m\/([a-z0-9]{10})$/.exec(window.location.pathname)?.[1] ?? null;
 
 export default function App() {
   const [status, setStatus] = useState('Starting…');
@@ -28,6 +33,7 @@ export default function App() {
   const [reactionDraft, setReactionDraft] = useState<ReactionDraft | null>(null);
   const [showRouting, setShowRouting] = useState(false);
   const [showComingSoon, setShowComingSoon] = useState(false);
+  const [showMenus, setShowMenus] = useState(false);
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'scan', label: 'Scan' },
@@ -92,6 +98,17 @@ export default function App() {
     return () => sub?.data.subscription.unsubscribe();
   }, [loadProfiles, loadReactions, loadCredits]);
 
+  if (MENU_SLUG) {
+    return (
+      <div className="app">
+        <main className="content">
+          {!ready && <p role="status">{status}</p>}
+          <PublicMenu slug={MENU_SLUG} profiles={profiles} />
+        </main>
+      </div>
+    );
+  }
+
   if (editing) {
     return (
       <Onboarding
@@ -111,6 +128,10 @@ export default function App() {
 
   if (showComingSoon) {
     return <ComingSoon onClose={() => setShowComingSoon(false)} />;
+  }
+
+  if (showMenus) {
+    return <EventMenus user={user} onClose={() => setShowMenus(false)} />;
   }
 
   if (reactionDraft) {
@@ -208,6 +229,7 @@ export default function App() {
             onCreditsChanged={() => void loadCredits()}
             onShowRouting={() => setShowRouting(true)}
             onShowComingSoon={() => setShowComingSoon(true)}
+            onShowMenus={() => setShowMenus(true)}
           />
         )}
 

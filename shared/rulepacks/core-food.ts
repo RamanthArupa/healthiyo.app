@@ -396,6 +396,24 @@ export function mayContainWarning(product: FoodProduct, profile: ProfileData): s
   return null;
 }
 
+/** The profile's first allergen found in the panel or the ingredients, or null. */
+export function firstAllergenMatch(product: FoodProduct, profile: ProfileData): Allergy | null {
+  const panel = product.allergenPanel ?? '';
+  const ingredients = product.ingredients ?? '';
+  for (const allergen of profile.allergies) {
+    const declaredHits = panel ? findAllergenHits(allergen, panel) : [];
+    const ingredientHits = ingredients.trim() ? findAllergenHits(allergen, ingredients) : [];
+    if (declaredHits.length > 0 || ingredientHits.length > 0) return allergen;
+  }
+  return null;
+}
+
+/** True when the text mentions the allergen (used for kitchen notes). */
+export function mentionsAllergen(text: string, allergen: Allergy): boolean {
+  if (!text.trim()) return false;
+  return findAllergenHits(allergen, text).length > 0;
+}
+
 // ---------------------------------------------------------------------------
 // The packs
 // ---------------------------------------------------------------------------

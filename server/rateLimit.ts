@@ -8,6 +8,7 @@ export const limiters = {
   labelDay: new RateLimiter(100, 86_400_000), // 100 label reads a day
   onboarding: new RateLimiter(20, 60_000), // 20 onboarding calls a minute
   checkout: new RateLimiter(10, 60_000), // 10 checkout orders a minute
+  menuCreate: new RateLimiter(10, 86_400_000), // 10 menu creates a day (the DB count enforces the real limit)
 };
 
 /** Per-user rate limit middleware. Must run after requireUser. */

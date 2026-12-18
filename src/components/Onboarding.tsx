@@ -283,9 +283,35 @@ export default function Onboarding({ initial, onSaved, onCancel }: Props) {
           <h2>Any allergies?</h2>
           <div className="chips">
             {ALLERGIES.map((a) =>
-              optionButton(data.allergies.includes(a), ALLERGY_LABELS[a], () => update({ allergies: toggle(data.allergies, a) }), a),
+              optionButton(
+                data.allergies.includes(a),
+                ALLERGY_LABELS[a],
+                () =>
+                  update({
+                    allergies: toggle(data.allergies, a),
+                    // A severe flag only makes sense while the allergy is selected.
+                    severeAllergies: data.severeAllergies.filter((s) => s !== a),
+                  }),
+                a,
+              ),
             )}
           </div>
+          {data.allergies.length > 0 && (
+            <div className="sub-box">
+              <p className="field-label">Severe allergies (optional)</p>
+              <p className="hint">Severe means they have reacted badly or carry an adrenaline pen.</p>
+              <div className="chips">
+                {data.allergies.map((a) =>
+                  optionButton(
+                    data.severeAllergies.includes(a),
+                    `${ALLERGY_LABELS[a]} — severe`,
+                    () => update({ severeAllergies: toggle(data.severeAllergies, a) }),
+                    `${a}-severe`,
+                  ),
+                )}
+              </div>
+            </div>
+          )}
         </section>
       )}
 
@@ -395,6 +421,12 @@ export default function Onboarding({ initial, onSaved, onCancel }: Props) {
             )}
             <dt>Allergies</dt>
             <dd>{finalData().allergies.map((a) => ALLERGY_LABELS[a]).join(', ') || 'None'}</dd>
+            {finalData().severeAllergies.length > 0 && (
+              <>
+                <dt>Severe allergies</dt>
+                <dd>{finalData().severeAllergies.map((a) => ALLERGY_LABELS[a]).join(', ')}</dd>
+              </>
+            )}
             <dt>Diet</dt>
             <dd>{finalData().diets.map((d) => DIET_LABELS[d]).join(', ') || 'None'}</dd>
             <dt>Goal</dt>
