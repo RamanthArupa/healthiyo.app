@@ -31,18 +31,33 @@ function triggerDownload(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-/** Downloads the PDF report as healthiyo-data-YYYY-MM-DD.pdf and returns the File (for Share). */
-export async function downloadExportPdf(): Promise<File> {
-  const res = await api('/api/account/export.pdf');
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error ?? `PDF export failed (${res.status})`);
+/** One-time download URL for the PDF (valid 60 s, tied to this user). */
+export async function createExportLink(): Promise<string> {
+  const res = await api('/api/account/export-link', { method: 'POST' });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error ?? "Couldn't build your PDF. Try again or download the JSON file.");
+  return body.url as string;
+}
+
+/**
+ * Starts the PDF download through Android's download manager (window.location.href
+ * to the one-time link), which works in the installed PWA where blob downloads don't.
+ * Returns a File when the browser can share files, so the sheet can offer "Share PDF".
+ */
+export async function downloadExportPdf(): Promise<File | null> {
+  const filename = `healthiyo-data-${new Date().toISOString().slice(0, 10)}.pdf`;
+  let file: File | null = null;
+  if (typeof navigator !== 'undefined' && typeof navigator.canShare === 'function') {
+    const first = await createExportLink();
+    const res = await fetch(first);
+    if (!res.ok) throw new Error("Couldn't build your PDF. Try again or download the JSON file.");
+    const blob = await res.blob();
+    const candidate = new File([blob], filename, { type: 'application/pdf' });
+    if (navigator.canShare({ files: [candidate] })) file = candidate;
   }
-  const blob = await res.blob();
-  const date = new Date().toISOString().slice(0, 10);
-  const filename = `healthiyo-data-${date}.pdf`;
-  triggerDownload(blob, filename);
-  return new File([blob], filename, { type: 'application/pdf' });
+  const url = await createExportLink();
+  window.location.href = url;
+  return file;
 }
 
 /** Native share of the PDF where the browser supports sharing files. */

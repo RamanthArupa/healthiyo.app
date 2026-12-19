@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authErrorMessage, isIdentityTakenError, sanitizeOtpCode } from './auth';
+import { authErrorLine, authErrorMessage, isIdentityTakenError, maskEmail, sanitizeOtpCode } from './auth';
 
 test('identity already exists errors are recognised by code or message', () => {
   assert.equal(isIdentityTakenError({ code: 'identity_already_exists', message: 'Identity is already linked to another user' }), true);
@@ -32,4 +32,11 @@ test('auth errors map to one plain sentence', () => {
   assert.equal(authErrorMessage({ code: 'email_address_invalid', message: 'Email address "x" is invalid' }), 'That email address looks wrong. Check it and try again.');
   assert.equal(authErrorMessage({ message: 'Failed to fetch' }), 'Failed to fetch');
   assert.equal(authErrorMessage(null), 'Something went wrong. Try again.');
+});
+
+test('auth error line appends the Supabase code; maskEmail hides the local part', () => {
+  assert.equal(authErrorLine({ code: 'otp_expired', message: 'Token has expired' }), 'That code is wrong or has expired. Send a new one. (otp_expired)');
+  assert.equal(authErrorLine({ message: 'Failed to fetch' }), 'Failed to fetch');
+  assert.equal(maskEmail('anita@gmail.com'), 'a***@gmail.com');
+  assert.equal(maskEmail('x@y.co'), 'x***@y.co');
 });

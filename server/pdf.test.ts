@@ -117,3 +117,26 @@ test('the PDF route returns application/pdf with only this user’s rows', async
   assert.ok(Buffer.isBuffer(pdf));
   assert.equal(pdf.subarray(0, 5).toString('ascii'), '%PDF-');
 });
+
+test('one-time token works once, expires after 60 s, and belongs to one user only', async () => {
+  const { createExportToken, resolveExportToken, EXPORT_TOKEN_TTL_MS } = await import('./pdf');
+  const t0 = 1_000_000;
+  const token = createExportToken('user-a', 'a@example.com', t0);
+  assert.equal(token.length, 64);
+  // first use resolves to that one user
+  assert.deepEqual(resolveExportToken(token, t0 + 1000), { userId: 'user-a', email: 'a@example.com' });
+  // second use fails
+  assert.equal(resolveExportToken(token, t0 + 1000), null);
+
+  // expired after 60 s
+  const expired = createExportToken('user-a', 'a@example.com', t0);
+  assert.equal(resolveExportToken(expired, t0 + EXPORT_TOKEN_TTL_MS + 1), null);
+
+  // a token for user-b never loads user-a's rows
+  const tokenB = createExportToken('user-b', 'b@example.com', t0);
+  const resolvedB = resolveExportToken(tokenB, t0 + 500);
+  assert.equal(resolvedB?.userId, 'user-b');
+  const dataB = await loadPdfData(fakeDb(TABLES) as unknown as DbLike, resolvedB!.userId, resolvedB!.email);
+  assert.deepEqual(dataB.profiles.map((p) => p.label), ['Other Person']);
+  assert.ok(!JSON.stringify(dataB).includes('Tuc'));
+});

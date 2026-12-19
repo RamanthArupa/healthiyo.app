@@ -3,8 +3,8 @@
 // rows, model internals or payment signatures.
 
 import type { RequestHandler, Response } from 'express';
-import path from 'node:path';
 import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { creditReasonWords } from '../shared/credits';
@@ -15,11 +15,10 @@ import { REACTION_KIND_LABELS, type ReactionKind } from '../shared/reactions';
 import { admin } from './supabaseAdmin';
 import type { Builder, DbLike } from './account';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const FONT_DIR = path.resolve(HERE, 'assets/fonts');
-const LOCKUP_PATH = path.resolve(HERE, '../public/brand/lockup.png');
-const FONT_REGULAR = path.join(FONT_DIR, 'Inter-Regular.ttf');
-const FONT_SEMIBOLD = path.join(FONT_DIR, 'Inter-SemiBold.ttf');
+// Resolved from this module's URL so it works in dev (tsx) and on Render.
+const FONT_REGULAR = fileURLToPath(new URL('./assets/fonts/Inter-Regular.ttf', import.meta.url));
+const FONT_SEMIBOLD = fileURLToPath(new URL('./assets/fonts/Inter-SemiBold.ttf', import.meta.url));
+const LOCKUP_PATH = fileURLToPath(new URL('../public/brand/lockup.png', import.meta.url));
 const HAS_FONTS = fs.existsSync(FONT_REGULAR) && fs.existsSync(FONT_SEMIBOLD);
 
 const PAGE_MARGIN = 56.7; // 20 mm on A4
@@ -419,24 +418,78 @@ export async function handlePdfExport(deps: { db?: unknown; userId?: string; ema
     const date = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Disposition', `attachment; filename="healthiyo-data-${date}.pdf"`);
     res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Cache-Control', 'no-store');
     res.send(pdf);
   } catch (err) {
     console.error('PDF export failed', err);
-    res.status(502).json({ error: 'Could not build the export, try again' });
+    res.status(500).json({ error: "Couldn't build your PDF. Try again or download the JSON file." });
   }
 }
 
-/** GET /api/account/export.pdf (requireUser, 5 a day). */
-export const exportPdf: RequestHandler = async (_req, res) => {
-  const userId: string | undefined = res.locals.userId;
-  let email: string | null = null;
-  if (userId && admin) {
-    try {
-      const { data } = await admin.auth.admin.getUserById(userId);
-      email = data.user?.email ?? null;
-    } catch {
-      // email is optional in the report
-    }
+// --- One-time download links (for Android's download manager in the PWA) ------
+
+export const EXPORT_TOKEN_TTL_MS = 60_000;
+const exportTokens = new Map<string, { userId: string; email: string | null; expiresAt: number }>();
+
+/** Creates a random 32-byte token tied to one user, valid for 60 seconds. */
+export function createExportToken(userId: string, email: string | null, now = Date.now()): string {
+  for (const [k, v] of exportTokens) {
+    if (v.expiresAt <= now) exportTokens.delete(k);
   }
+  const token = randomBytes(32).toString('hex');
+  exportTokens.set(token, { userId, email, expiresAt: now + EXPORT_TOKEN_TTL_MS });
+  return token;
+}
+
+/** Resolves a token once; expired or unknown tokens return null. */
+export function resolveExportToken(token: string, now = Date.now()): { userId: string; email: string | null } | null {
+  const entry = exportTokens.get(token);
+  if (!entry) return null;
+  exportTokens.delete(token); // one-time
+  if (entry.expiresAt <= now) return null;
+  return { userId: entry.userId, email: entry.email };
+}
+
+async function emailFor(userId: string): Promise<string | null> {
+  if (!admin) return null;
+  try {
+    const { data } = await admin.auth.admin.getUserById(userId);
+    return data.user?.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** POST /api/account/export-link (requireUser, 5 a day): { url } good for 60 s. */
+export const exportLink: RequestHandler = async (_req, res) => {
+  const userId: string | undefined = res.locals.userId;
+  if (!userId) {
+    res.status(401).json({ error: 'Missing access token' });
+    return;
+  }
+  const email = await emailFor(userId);
+  const token = createExportToken(userId, email);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ url: `/api/account/export.pdf?t=${token}` });
+};
+
+/**
+ * GET /api/account/export.pdf
+ * - ?t=<one-time token>: no Authorization header (browser download), valid 60 s.
+ * - otherwise: Authorization header (desktop), requireUser + 5 a day.
+ */
+export const exportPdf: RequestHandler = async (req, res) => {
+  const t = typeof req.query.t === 'string' ? req.query.t : '';
+  if (t) {
+    const resolved = resolveExportToken(t);
+    if (!resolved) {
+      res.status(404).json({ error: 'This download link has expired. Go back to the app and try again.' });
+      return;
+    }
+    await handlePdfExport({ db: admin, userId: resolved.userId, email: resolved.email }, res);
+    return;
+  }
+  const userId: string | undefined = res.locals.userId;
+  const email = userId ? await emailFor(userId) : null;
   await handlePdfExport({ db: admin, userId, email }, res);
 };

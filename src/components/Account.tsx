@@ -5,11 +5,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { PACKS, creditReasonWords } from '../../shared/credits';
-import { authErrorMessage, isIdentityTakenError, sanitizeOtpCode } from '../../shared/auth';
+import { authErrorLine, isIdentityTakenError, maskEmail, sanitizeOtpCode } from '../../shared/auth';
 import { clearHistoryApi } from '../lib/reactions';
 import { listMenus } from '../lib/menus';
 import { deleteAccountApi, downloadExport, downloadExportPdf, sharePdfFile } from '../lib/account';
-import { getCaptchaToken } from '../lib/captcha';
+import { captchaEnabled, getCaptchaToken } from '../lib/captcha';
+import { lastAuthError, lastErrorMentionsCaptcha, recordAuthError } from '../lib/authLog';
 import { signOutFlowFor } from '../lib/accountUi';
 import { isStandalone } from '../lib/install';
 import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
@@ -41,6 +42,7 @@ type View =
   | 'voice'
   | 'verdicts'
   | 'sources'
+  | 'diagnostics'
   | 'save'
   | 'signin'
   | 'signout'
@@ -144,6 +146,68 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
 }
 
 // --- Sub-screens -----------------------------------------------------------
+
+function DiagnosticsScreen({ user }: { user: User | null }) {
+  const [anonEnabled, setAnonEnabled] = useState<string>('checking…');
+  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '';
+  const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ?? '';
+
+  useEffect(() => {
+    if (!supabaseUrl) {
+      setAnonEnabled('Supabase URL missing');
+      return;
+    }
+    let cancelled = false;
+    fetch(`${supabaseUrl}/auth/v1/settings`, { headers: key ? { apikey: key } : {} })
+      .then((r) => r.json())
+      .then((s: { external?: { anonymous_users?: boolean } }) => {
+        if (!cancelled) setAnonEnabled(s?.external?.anonymous_users ? 'enabled' : 'disabled');
+      })
+      .catch(() => {
+        if (!cancelled) setAnonEnabled('unreachable');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [supabaseUrl, key]);
+
+  const lastErr = lastAuthError();
+  const providers = (user?.identities ?? []).map((i) => i.provider).join(', ') || 'none';
+  let host = '(not set)';
+  try {
+    host = new URL(supabaseUrl).host;
+  } catch {
+    // keep placeholder
+  }
+  const rows: [string, string][] = [
+    ['Supabase host', host],
+    ['Anonymous sign-in', anonEnabled],
+    ['Session is anonymous', user ? String(user.is_anonymous === true) : 'no session'],
+    ['Linked providers', providers],
+    ['Turnstile key configured', captchaEnabled() ? 'yes' : 'no'],
+    ['Running standalone', isStandalone() ? 'yes' : 'no'],
+    ['App version', `${__APP_VERSION__} (${__GIT_SHA__})`],
+    ['Last auth error', lastErr ? `${lastErr.code || '(no code)'} — ${lastErr.message} — ${new Date(lastErr.at).toLocaleString('en-GB')}` : 'none'],
+  ];
+  return (
+    <div className="settings-sub">
+      <h1 className="settings-sub-title">Diagnostics</h1>
+      {lastErrorMentionsCaptcha(lastErr) && !captchaEnabled() && (
+        <p className="error" role="alert">CAPTCHA is on in Supabase but the app has no Turnstile key.</p>
+      )}
+      <div className="settings-card">
+        {rows.map(([label, value]) => (
+          <div key={label} className="settings-row settings-row-static">
+            <span className="settings-row-text">
+              <span className="settings-row-title">{label}</span>
+            </span>
+            <span className="settings-row-value">{value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 interface LedgerRow {
   id: number;
@@ -316,6 +380,7 @@ export default function Account({
   const [resendIn, setResendIn] = useState(0);
   const [signInSuggested, setSignInSuggested] = useState(false);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [guestError, setGuestError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteWord, setDeleteWord] = useState('');
   const [view, setView] = useState<View>(null);
@@ -346,6 +411,7 @@ export default function Account({
     voice: useBackLayer(layerProps('voice')),
     verdicts: useBackLayer(layerProps('verdicts')),
     sources: useBackLayer(layerProps('sources')),
+    diagnostics: useBackLayer(layerProps('diagnostics')),
     save: useBackLayer(layerProps('save')),
     signin: useBackLayer(layerProps('signin')),
     signout: useBackLayer(layerProps('signout')),
@@ -386,8 +452,10 @@ export default function Account({
   }, [anonymous]);
 
   const reportAuthError = (where: string, err: unknown) => {
+    recordAuthError(err);
     console.warn(`${where} failed`, (err as { code?: string } | null)?.code ?? err);
-    setError(authErrorMessage(err));
+    setMessage('');
+    setError(authErrorLine(err));
   };
 
   const openCode = (target: { email: string; type: 'email_change' | 'email'; mode: 'save' | 'signin' }) => {
@@ -395,7 +463,7 @@ export default function Account({
     setCodeInput('');
     setResendIn(60);
     setError('');
-    setMessage('');
+    setMessage(`Code sent to ${maskEmail(target.email)}`);
     setView('code');
   };
 
@@ -409,6 +477,7 @@ export default function Account({
       return;
     }
     setBusy(true);
+    setMessage('Sending code...');
     try {
       const { error: err } = await supabase.auth.updateUser({ email: email.trim() });
       if (err) throw err;
@@ -424,14 +493,17 @@ export default function Account({
   const linkGoogle = async () => {
     if (!supabase) return;
     setError('');
-    setMessage('');
+    setMessage('Opening Google...');
     setSignInSuggested(false);
     try {
-      const { error: err } = await supabase.auth.linkIdentity({
+      // skipBrowserRedirect + location.assign keeps Google inside the installed app's window.
+      const { data, error: err } = await supabase.auth.linkIdentity({
         provider: 'google',
-        options: { redirectTo: `${window.location.origin}/auth/callback` },
+        options: { redirectTo: `${window.location.origin}/auth/callback`, skipBrowserRedirect: true },
       });
       if (err) throw err;
+      if (data?.url) window.location.assign(data.url);
+      else throw new Error('Google sign-in did not return a URL.');
     } catch (err) {
       setSignInSuggested(isIdentityTakenError(err));
       reportAuthError('link google', err);
@@ -447,6 +519,7 @@ export default function Account({
       return;
     }
     setBusy(true);
+    setMessage('Sending code...');
     try {
       const captchaToken = await getCaptchaToken();
       const { error: err } = await supabase.auth.signInWithOtp({
@@ -465,13 +538,15 @@ export default function Account({
   const signInGoogle = async () => {
     if (!supabase) return;
     setError('');
-    setMessage('');
+    setMessage('Opening Google...');
     try {
-      const { error: err } = await supabase.auth.signInWithOAuth({
+      const { data, error: err } = await supabase.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: `${window.location.origin}/auth/callback` },
+        options: { redirectTo: `${window.location.origin}/auth/callback`, skipBrowserRedirect: true },
       });
       if (err) throw err;
+      if (data?.url) window.location.assign(data.url);
+      else throw new Error('Google sign-in did not return a URL.');
     } catch (err) {
       reportAuthError('sign in google', err);
     }
@@ -486,6 +561,7 @@ export default function Account({
     }
     setBusy(true);
     setError('');
+    setMessage('Verifying...');
     try {
       const { error: err } = await supabase.auth.verifyOtp({ email: pendingCode.email, token, type: pendingCode.type });
       if (err) throw err;
@@ -507,6 +583,7 @@ export default function Account({
     if (!supabase || !pendingCode) return;
     setBusy(true);
     setError('');
+    setMessage('Sending code...');
     try {
       if (pendingCode.mode === 'save') {
         const { error: err } = await supabase.auth.updateUser({ email: pendingCode.email });
@@ -520,7 +597,7 @@ export default function Account({
         if (err) throw err;
       }
       setResendIn(60);
-      setMessage('A new code is on its way.');
+      setMessage(`Code sent to ${maskEmail(pendingCode.email)}`);
     } catch (err) {
       reportAuthError('resend code', err);
     } finally {
@@ -528,10 +605,23 @@ export default function Account({
     }
   };
 
+  const startGuestAfterSignOut = async () => {
+    try {
+      await ensureUser();
+      setGuestError(null);
+      closeView();
+      onAccountSwitched();
+    } catch (err) {
+      recordAuthError(err);
+      setMessage('');
+      setGuestError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
   const signOut = async () => {
     if (!supabase) return;
     setError('');
-    setMessage('');
+    setMessage('Signing out...');
     setBusy(true);
     try {
       const { error: err } = await supabase.auth.signOut({ scope: 'local' });
@@ -544,11 +634,18 @@ export default function Account({
       }
       setPendingCode(null);
       setCodeInput('');
-      await ensureUser();
-      closeView();
-      onAccountSwitched();
+      await startGuestAfterSignOut();
     } catch (err) {
       reportAuthError('sign out', err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const retryGuest = async () => {
+    setBusy(true);
+    try {
+      await startGuestAfterSignOut();
     } finally {
       setBusy(false);
     }
@@ -559,11 +656,13 @@ export default function Account({
     setMessage('');
     setBusy(true);
     try {
+      setMessage('Preparing your PDF...');
       const file = await downloadExportPdf();
       setPdfFile(file);
-      setMessage('PDF saved.');
+      setMessage('Download started — check your notifications.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not build the PDF, try again.');
+      setMessage('');
+      setError(err instanceof Error && err.message ? err.message : "Couldn't build your PDF. Try again or download the JSON file.");
     } finally {
       setBusy(false);
     }
@@ -675,10 +774,33 @@ export default function Account({
     setView('voice');
   };
 
-  const provider = (user?.app_metadata as { provider?: string } | undefined)?.provider;
+  const provider = (user?.app_metadata as { provider?: string; role?: string } | undefined)?.provider;
+  const showDiagnostics =
+    new URLSearchParams(window.location.search).get('debug') === '1' ||
+    (user?.app_metadata as { role?: string } | undefined)?.role === 'admin';
   const signedInWithGoogle = provider === 'google' || Boolean(user?.identities?.some((i) => i.provider === 'google' && user?.app_metadata?.provider === 'google'));
   const signOutFlow = signOutFlowFor(anonymous);
   const supportEmail = (import.meta.env.VITE_SUPPORT_EMAIL as string | undefined) || 'hello@healthiyo.com';
+
+  if (guestError) {
+    return (
+      <div className="sheet">
+        <div className="sheet-head">
+          <BackButton onClick={() => setGuestError(null)} />
+          <span className="step-count">Account</span>
+        </div>
+        <div className="card">
+          <h2>Couldn't start a new guest</h2>
+          <p className="error" role="alert">{guestError}</p>
+          <div className="inline-row">
+            <button type="button" className="scan-primary" onClick={() => void retryGuest()} disabled={busy}>
+              {busy ? 'Trying…' : 'Retry'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (confirmDelete) {
     return (
@@ -714,12 +836,13 @@ export default function Account({
 
   // --- Sub-screens -----------------------------------------------------------
 
-  if (view === 'credit-history' || view === 'voice' || view === 'verdicts' || view === 'sources') {
+  if (view === 'credit-history' || view === 'voice' || view === 'verdicts' || view === 'sources' || view === 'diagnostics') {
     const titles: Record<string, string> = {
       'credit-history': 'Credit history',
       voice: 'Voice',
       verdicts: 'How verdicts work',
       sources: 'Data sources',
+      diagnostics: 'Diagnostics',
     };
     return (
       <div className="sheet settings-sub-screen">
@@ -731,6 +854,7 @@ export default function Account({
         {view === 'voice' && <VoiceScreen />}
         {view === 'verdicts' && <VerdictsScreen />}
         {view === 'sources' && <SourcesScreen />}
+        {view === 'diagnostics' && <DiagnosticsScreen user={user} />}
       </div>
     );
   }
@@ -762,11 +886,11 @@ export default function Account({
                 </button>
               </div>
               {signInSuggested && (
-                <button type="button" className="scan-primary" onClick={() => { setError(''); setMessage(''); setSignInSuggested(false); setView('signin'); }}>
+                <button type="button" className="scan-primary" onClick={() => { setError(''); setMessage(''); setSignInSuggested(false); setSignInEmail(email.trim()); setView('signin'); }}>
                   Sign in instead
                 </button>
               )}
-              <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setSignInSuggested(false); setView('signin'); }}>
+              <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setSignInSuggested(false); setSignInEmail(email.trim()); setView('signin'); }}>
                 Already have an account? Sign in
               </button>
             </>
@@ -1053,6 +1177,7 @@ export default function Account({
         <Row title="How AI is used" onClick={onShowRouting} />
         <Row title="Coming soon" onClick={onShowComingSoon} />
         <Row title="Contact support" href={`mailto:${supportEmail}`} />
+        {showDiagnostics && <Row title="Diagnostics" onClick={() => setView('diagnostics')} />}
         <div className="settings-row settings-row-static">
           <span className="settings-row-text">
             <span className="settings-row-title">Version</span>

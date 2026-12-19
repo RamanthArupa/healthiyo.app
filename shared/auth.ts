@@ -34,3 +34,18 @@ export function authErrorMessage(err: unknown): string {
   }
   return message || 'Something went wrong. Try again.';
 }
+
+/** The plain sentence plus the Supabase error code, e.g. "… (otp_expired)". */
+export function authErrorLine(err: unknown): string {
+  const e = (err ?? {}) as { code?: unknown };
+  const code = typeof e.code === 'string' && e.code ? e.code : '';
+  const base = authErrorMessage(err);
+  return code ? `${base} (${code})` : base;
+}
+
+/** Mask an email for status lines: a***@gmail.com */
+export function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!domain) return email;
+  return `${(local ?? '').slice(0, 1)}***@${domain}`;
+}

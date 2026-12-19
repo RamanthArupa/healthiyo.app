@@ -12,7 +12,7 @@ import { voiceTranscribe, voiceParse } from './voice';
 import { scanBarcode, creditsBalance } from './scan';
 import { swapsForBarcode, markSwapTaken } from './swaps';
 import { deleteAccount, exportAccount, deleteScan, deleteReaction, clearHistory } from './account';
-import { exportPdf } from './pdf';
+import { exportPdf, exportLink } from './pdf';
 import { createOrder, verifyPayment, razorpayWebhook } from './payments';
 import { listMenus, createMenu, addDish, publishMenu, deleteMenu, publicMenu, unlockMenu } from './menus';
 import { limiters, rateLimit, rateLimitIP } from './rateLimit';
@@ -78,7 +78,16 @@ app.get('/api/credits', requireUser, creditsBalance);
 
 // Account controls: delete account, export data, delete history.
 app.get('/api/account/export', requireUser, rateLimit(limiters.accountExport), exportAccount);
-app.get('/api/account/export.pdf', requireUser, rateLimit(limiters.accountExport), exportPdf);
+// PDF: ?t=<one-time token> needs no header (Android download manager); otherwise requireUser + 5 a day.
+const exportPdfGuard: RequestHandler = (req, res, next) => {
+  if (typeof req.query.t === 'string' && req.query.t) {
+    next();
+    return;
+  }
+  requireUser(req, res, () => rateLimit(limiters.accountExport)(req, res, next));
+};
+app.get('/api/account/export.pdf', exportPdfGuard, exportPdf);
+app.post('/api/account/export-link', requireUser, rateLimit(limiters.accountExport), exportLink);
 app.delete('/api/account', requireUser, rateLimit(limiters.accountDelete), deleteAccount);
 app.delete('/api/scans/:id', requireUser, rateLimit(limiters.lookup), deleteScan);
 app.delete('/api/reactions/:id', requireUser, rateLimit(limiters.lookup), deleteReaction);

@@ -18,7 +18,8 @@ import PublicProduct from './components/PublicProduct';
 import Legal from './components/Legal';
 import VoiceSetup from './components/voice/VoiceSetup';
 import { nav } from './lib/nav';
-import { TABS, goBuyCreditsTarget, type Tab } from './lib/tabs';
+import { TABS, goBuyCreditsTarget, initialTabFor, tabShouldRender, type Tab } from './lib/tabs';
+import { recordAuthError } from './lib/authLog';
 import { useBackLayer } from './lib/useBackLayer';
 import { hideDemoForSession } from './lib/demo';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
@@ -77,7 +78,10 @@ export default function App() {
     const rows = await listProfiles();
     setProfiles(rows);
     setSelectedId((current) => (current === 'everyone' || rows.some((r) => r.id === current) ? current : 'everyone'));
-    if (rows.length > 0) setTab((t) => (t === 'profiles' ? 'scan' : t));
+    if (rows.length > 0) {
+      setVisited((v) => (v.has('scan') ? v : new Set(v).add('scan')));
+      setTab((t) => (t === 'profiles' ? 'scan' : t));
+    }
   }, []);
 
   const loadReactions = useCallback(async () => {
@@ -117,9 +121,16 @@ export default function App() {
         const current = await ensureUser();
         setUser(current);
         setStatus('Guest user ready');
-        await Promise.all([loadProfiles(), loadReactions(), loadCredits()]);
+        // Decide the first tab BEFORE the tabs render, so there is no flash.
+        const rows = await listProfiles().catch(() => []);
+        setProfiles(rows);
+        const startTab = initialTabFor(rows.length);
+        setTab(startTab);
+        setVisited(new Set<Tab>([startTab]));
+        await Promise.all([loadReactions(), loadCredits()]);
         setReady(true);
       } catch (err) {
+        recordAuthError(err);
         setStatus(err instanceof Error ? err.message : String(err));
       }
     })();
@@ -168,7 +179,8 @@ export default function App() {
 
   // A shared link's "Check it for my family" lands on /?scan=<barcode>: run it once profiles exist.
   useEffect(() => {
-    if (ready && pendingScan && profiles.length > 0) setTab('scan');
+    if (ready && pendingScan && profiles.length > 0) switchTab('scan');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, pendingScan, profiles.length]);
 
   // Deep links opened directly: the back arrow goes to the Scan home, not out of the app.
@@ -179,10 +191,15 @@ export default function App() {
       setSharedBarcode(null);
       setLegalPage(null);
       window.history.replaceState({ healthiyoLayer: 'scan-home' }, '', '/');
-      setTab('scan');
+      switchTab('scan');
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The current tab is always marked visited, so a reload straight onto Scan renders it.
+  useEffect(() => {
+    setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab)));
+  }, [tab]);
 
   // Event menu opened in-app (QR scan or Event menus): back closes it to wherever it came from.
   const closeMenuLayer = useBackLayer({
@@ -196,7 +213,7 @@ export default function App() {
   const closeTabLayer = useBackLayer({
     id: 'tab',
     kind: 'screen',
-    active: tab !== 'scan',
+    active: ready && tab !== 'scan',
     onClose: () => setTab('scan'),
   });
 
@@ -253,8 +270,7 @@ export default function App() {
           window.history.replaceState({ healthiyoLayer: 'scan-home' }, '', '/');
           setAuthCallback(false);
           setToast(error ? error : email ? `Signed in as ${email}` : 'Signed in');
-          setVisited((v) => new Set(v).add('account'));
-          setTab('account');
+          switchTab('account');
           void loadCredits();
           void loadProfiles();
           void loadReactions();
@@ -278,8 +294,7 @@ export default function App() {
         onSignIn={() => {
           setShowWelcome(false);
           setAccountPrompt('signin');
-          setVisited((v) => new Set(v).add('account'));
-          setTab('account');
+          switchTab('account');
           void loadProfiles();
         }}
       />
@@ -473,13 +488,20 @@ export default function App() {
       <main className="content">
         {wipeKey > 0 && <div className="tab-wipe" key={wipeKey} aria-hidden="true" />}
         {!ready && (
-          <div className="start-loader">
-            <img src="/brand/lockup-960.png" alt="Healthiyo" width={240} />
-            <Sparkle size={72} label="" />
-          </div>
+          <>
+            <div className="start-loader">
+              <img src="/brand/lockup-960.png" alt="Healthiyo" width={240} />
+              <Sparkle size={72} label="" />
+            </div>
+            <div className="card" aria-hidden="true">
+              <span className="skeleton skeleton-row" />
+              <span className="skeleton skeleton-row" />
+              <span className="skeleton skeleton-row" />
+            </div>
+          </>
         )}
 
-        {ready && visited.has('profiles') && (
+        {ready && tabShouldRender(visited, tab, 'profiles') && (
           <div className={`screen${tab === 'profiles' ? ' active' : ''}`} hidden={tab !== 'profiles'}>
             <Profiles
               profiles={profiles}
@@ -492,7 +514,7 @@ export default function App() {
             />
           </div>
         )}
-        {ready && visited.has('scan') && (
+        {ready && tabShouldRender(visited, tab, 'scan') && (
           <div className={`screen${tab === 'scan' ? ' active' : ''}`} hidden={tab !== 'scan'}>
             <Scan
               profiles={profiles}
@@ -509,7 +531,7 @@ export default function App() {
             />
           </div>
         )}
-        {ready && visited.has('history') && (
+        {ready && tabShouldRender(visited, tab, 'history') && (
           <div className={`screen${tab === 'history' ? ' active' : ''}`} hidden={tab !== 'history'}>
             <History
               profiles={profiles}
@@ -521,7 +543,7 @@ export default function App() {
             />
           </div>
         )}
-        {ready && visited.has('account') && (
+        {ready && tabShouldRender(visited, tab, 'account') && (
           <div className={`screen${tab === 'account' ? ' active' : ''}`} hidden={tab !== 'account'}>
             <Account
               user={user}

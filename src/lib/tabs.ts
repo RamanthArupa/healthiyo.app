@@ -13,3 +13,18 @@ export const TABS: { id: Tab; label: string }[] = [
 export function goBuyCreditsTarget(): Tab {
   return 'account';
 }
+
+/** First tab after boot: Scan when there is at least one profile, else Profiles. */
+export function initialTabFor(profileCount: number): Tab {
+  return profileCount > 0 ? 'scan' : 'profiles';
+}
+
+/**
+ * A tab renders when it is the current tab or was visited before. Deriving
+ * this from the current tab means a reload straight onto Scan never shows a
+ * blank page.
+ */
+export function tabShouldRender(visited: ReadonlySet<Tab> | readonly Tab[], current: Tab, id: Tab): boolean {
+  if (current === id) return true;
+  return Array.isArray(visited) ? visited.includes(id) : (visited as ReadonlySet<Tab>).has(id);
+}

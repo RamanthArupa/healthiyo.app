@@ -104,9 +104,9 @@ textarea {
 }
 
 .app {
-  max-width: 560px;
+  max-width: 480px;
   margin: 0 auto;
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -162,7 +162,7 @@ textarea {
   bottom: 0;
   left: 0;
   right: 0;
-  max-width: 560px;
+  max-width: 480px;
   margin: 0 auto;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -343,10 +343,10 @@ textarea {
 }
 
 .sheet {
-  max-width: 560px;
+  max-width: 480px;
   margin: 0 auto;
   padding: 0.75rem 1rem 2rem;
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .sheet-head {
@@ -774,8 +774,8 @@ textarea {
 /* --- Welcome (mock 7) ---------------------------------------------------- */
 
 .welcome {
-  min-height: 100vh;
-  max-width: 560px;
+  min-height: 100dvh;
+  max-width: 480px;
   margin: 0 auto;
   background: var(--card);
   padding: calc(64px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom));
@@ -881,8 +881,8 @@ textarea {
 /* --- Onboarding (mocks 9 to 13) ---------------------------------------- */
 
 .onb {
-  min-height: 100vh;
-  max-width: 560px;
+  min-height: 100dvh;
+  max-width: 480px;
   margin: 0 auto;
   background: var(--card);
   display: flex;
@@ -1147,7 +1147,7 @@ textarea {
 
 .install-sheet {
   width: 100%;
-  max-width: 560px;
+  max-width: 480px;
   background: var(--card);
   border-radius: 24px 24px 0 0;
   padding: 10px 20px calc(32px + env(safe-area-inset-bottom));
@@ -1511,7 +1511,7 @@ textarea {
   bottom: calc(56px + env(safe-area-inset-bottom));
   left: 0;
   right: 0;
-  max-width: 560px;
+  max-width: 480px;
   margin: 0 auto;
   z-index: 20;
   display: flex;
@@ -1946,9 +1946,9 @@ textarea {
 /* --- Public shared product page (mock 23) -------------------------------- */
 
 .shared-page {
-  max-width: 560px;
+  max-width: 480px;
   margin: 0 auto;
-  min-height: 100vh;
+  min-height: 100dvh;
   background: var(--bg);
   display: flex;
   flex-direction: column;
@@ -2426,7 +2426,7 @@ textarea {
   bottom: calc(56px + env(safe-area-inset-bottom));
   left: 0;
   right: 0;
-  max-width: 560px;
+  max-width: 480px;
   margin: 0 auto;
   padding: 12px 16px;
   background: var(--card);
@@ -2576,8 +2576,8 @@ textarea {
 }
 
 .voice-setup {
-  min-height: 100vh;
-  max-width: 560px;
+  min-height: 100dvh;
+  max-width: 480px;
   margin: 0 auto;
   background: var(--card);
   display: flex;
@@ -3456,4 +3456,161 @@ textarea {
   background: radial-gradient(circle at 35% 30%, #a6dcff 0%, var(--blue) 42%, var(--brand-green) 100%);
   filter: blur(0.4px);
   box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.45), 0 6px 16px rgba(0, 107, 221, 0.28), 0 0 0 4px rgba(66, 204, 74, 0.12);
+}
+
+/* --- Responsive layout: 480 px centred column, every phone size ----------- */
+
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+body {
+  font-size: clamp(15px, 4vw, 17px);
+  overflow-wrap: anywhere;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+.app {
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+}
+
+.topbar,
+.tabbar {
+  max-width: 480px;
+  margin-inline: auto;
+}
+
+.topbar {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.topbar .brand {
+  flex-direction: row;
+  align-items: center;
+  align-items: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.topbar .brand-logos {
+  min-width: 0;
+}
+
+.top-right {
+  flex: none;
+  gap: 6px;
+}
+
+.content,
+.sheet,
+.voice-setup,
+.welcome {
+  padding-left: clamp(12px, 4vw, 20px);
+  padding-right: clamp(12px, 4vw, 20px);
+}
+
+.content {
+  padding-top: clamp(12px, 4vw, 20px);
+}
+
+h1,
+.scan-title,
+.label-title,
+.settings-sub-title,
+.voice-title,
+.onb-main h1 {
+  font-size: clamp(20px, 6vw, 24px);
+}
+
+.credits-big,
+.settings-credits-number {
+  font-size: clamp(28px, 9vw, 32px);
+}
+
+.inline-row > *,
+.section-head > *,
+.swap-row > *,
+.pack-row > * {
+  min-width: 0;
+}
+
+.chips {
+  flex-wrap: wrap;
+}
+
+/* Sheets and overlays: 90dvh with internal scroll, bottom safe area. */
+.install-sheet {
+  max-height: 90dvh;
+  overflow-y: auto;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
+.sheet {
+  max-height: 100dvh;
+  overflow-y: auto;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+.voice-setup,
+.welcome {
+  min-height: 100dvh;
+  overflow-y: auto;
+}
+
+/* Tab bar: 4 equal columns, labels ellipsized. */
+.tabbar {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  height: calc(64px + env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.tabbar button {
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Very narrow phones: hide wordmark < 350 px, pill avatar only < 340 px. */
+@media (max-width: 349px) {
+  .brand-logos img:last-child {
+    display: none;
+  }
+}
+
+@media (max-width: 339px) {
+  .person-pill select,
+  .person-pill .pill-chevron {
+    display: none;
+  }
+  .person-pill {
+    padding: 0 4px;
+  }
+}
+
+/* Rows with two buttons stack below 360 px. */
+@media (max-width: 359px) {
+  .scan-typed,
+  .inline-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .inline-row > * {
+    width: 100%;
+  }
 }
