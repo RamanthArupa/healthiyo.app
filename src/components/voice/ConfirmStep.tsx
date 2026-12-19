@@ -1,4 +1,4 @@
-import { AGE_BAND_LABELS, ALLERGY_LABELS, CONDITION_LABELS, DIET_LABELS, GOAL_LABELS, type ProfileData } from '../../../shared/profile';
+import { AGE_BANDS, AGE_BAND_LABELS, ALLERGY_LABELS, CONDITION_LABELS, DIET_LABELS, GOAL_LABELS, SEXES, SEX_LABELS, canBePregnant, isChild, type ProfileData } from '../../../shared/profile';
 
 export interface VoicePerson {
   label: string;
@@ -12,11 +12,14 @@ interface Props {
   onEdit: (index: number) => void;
   onAdd: () => void;
   onSave: () => void;
+  /** Tap-to-change chips for age and sex. */
+  onPatch?: (index: number, patch: Partial<ProfileData>) => void;
 }
 
 function summary(d: ProfileData): string[] {
   const out: string[] = [];
   out.push(`Age ${AGE_BAND_LABELS[d.ageBand]}`);
+  out.push(SEX_LABELS[d.sex]);
   if (d.conditions.length > 0) out.push(d.conditions.map((c) => CONDITION_LABELS[c]).join(', '));
   if (d.pregnant) out.push('Pregnant');
   if (d.triggerFoods.length > 0) out.push(d.triggerFoods.map((t) => `${t.food} (${t.status})`).join(', '));
@@ -27,7 +30,8 @@ function summary(d: ProfileData): string[] {
 }
 
 /** Confirm screen: every person heard, Edit per person, Add someone else, Save N profiles. */
-export default function ConfirmStep({ persons, saving, error, onEdit, onAdd, onSave }: Props) {
+export default function ConfirmStep({ persons, saving, error, onEdit, onAdd, onSave, onPatch }: Props) {
+  const patch = (i: number, p: Partial<ProfileData>) => onPatch?.(i, p);
   return (
     <div className="voice-step">
       <h1 className="voice-title">Check your family</h1>
@@ -47,6 +51,36 @@ export default function ConfirmStep({ persons, saving, error, onEdit, onAdd, onS
               Edit
             </button>
           </div>
+          {onPatch && (
+            <div className="confirm-chips">
+              <div className="chips">
+                {AGE_BANDS.filter((b) => b !== 'adult' || p.data.ageBand === 'adult').map((b) => (
+                  <button
+                    key={b}
+                    type="button"
+                    className={`chip-btn${p.data.ageBand === b ? ' selected' : ''}`}
+                    aria-pressed={p.data.ageBand === b}
+                    onClick={() => patch(i, { ageBand: b, ...(isChild(b) ? { goal: 'none' as const } : {}), ...(canBePregnant(b, p.data.sex) ? {} : { pregnant: false }) })}
+                  >
+                    {AGE_BAND_LABELS[b]}
+                  </button>
+                ))}
+              </div>
+              <div className="chips">
+                {SEXES.map((sx) => (
+                  <button
+                    key={sx}
+                    type="button"
+                    className={`chip-btn${p.data.sex === sx ? ' selected' : ''}`}
+                    aria-pressed={p.data.sex === sx}
+                    onClick={() => patch(i, { sex: sx, ...(canBePregnant(p.data.ageBand, sx) ? {} : { pregnant: false }) })}
+                  >
+                    {SEX_LABELS[sx]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ))}
 

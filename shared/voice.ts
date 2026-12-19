@@ -1,11 +1,12 @@
 // Voice setup (interview) pure rules: fixed questions, nickname redaction,
 // suspected/confirmed wording, and the per-person question loop.
 
-import { isChild, type AgeBand, type Condition } from './profile';
+import { canBePregnant, isChild, type AgeBand, type Condition, type ProfileData } from './profile';
 
 export const VOICE_QUESTIONS = {
   nickname: 'What should I call this person? Just a nickname.',
-  ageBand: 'Which age group: adult, under one, one to three, four to six, seven to ten, or eleven to seventeen?',
+  ageBand: 'How old is {name}?',
+  sex: 'Is {name} female or male? You can also say prefer not to say.',
   conditions: 'Any health conditions? For example eczema, asthma, diabetes, high blood pressure or a kidney condition.',
   pregnant: 'Is this person pregnant?',
   eczemaTriggers: 'Which foods seem to set it off, and has a doctor or test confirmed any?',
@@ -15,7 +16,7 @@ export const VOICE_QUESTIONS = {
   anyoneElse: 'Is there anyone else in the family?',
 } as const;
 
-export type VoiceQuestionId = 'nickname' | 'ageBand' | 'conditions' | 'allergies' | 'diets' | 'goal';
+export type VoiceQuestionId = 'nickname' | 'ageBand' | 'sex' | 'conditions' | 'allergies' | 'diets' | 'goal';
 
 /** Trim, collapse spaces, title-case, max 40 chars. Handled in code only; never sent to a model. */
 export function titleCaseNickname(raw: string): string {
@@ -57,16 +58,21 @@ export function triggerStatusFromText(text: string): 'confirmed' | 'suspected' {
   return 'suspected';
 }
 
+/** Fills {name} in a spoken prompt with the person's nickname. */
+export function fillName(prompt: string, name: string): string {
+  return prompt.replace(/{name}/g, name);
+}
+
 /** Questions for one person, in order. Children skip the goal question. */
 export function questionsFor(ageBand: AgeBand): VoiceQuestionId[] {
-  const base: VoiceQuestionId[] = ['nickname', 'ageBand', 'conditions', 'allergies', 'diets'];
+  const base: VoiceQuestionId[] = ['nickname', 'ageBand', 'sex', 'conditions', 'allergies', 'diets'];
   return isChild(ageBand) ? base : [...base, 'goal'];
 }
 
 /** Spoken prompts for the conditions question: pregnancy for adults, eczema triggers when eczema is picked. */
-export function conditionPrompts(ageBand: AgeBand, conditions: Condition[]): string[] {
+export function conditionPrompts(ageBand: AgeBand, conditions: Condition[], sex: ProfileData['sex'] = 'not_said'): string[] {
   const prompts: string[] = [VOICE_QUESTIONS.conditions];
-  if (!isChild(ageBand)) prompts.push(VOICE_QUESTIONS.pregnant);
+  if (canBePregnant(ageBand, sex)) prompts.push(VOICE_QUESTIONS.pregnant);
   if (conditions.includes('eczema')) prompts.push(VOICE_QUESTIONS.eczemaTriggers);
   return prompts;
 }

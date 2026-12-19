@@ -1,3 +1,4 @@
+import { isAdult } from '../../shared/profile';
 import { useState } from 'react';
 import { caloriesLine } from '../../shared/calories';
 import type { ProfileRow } from '../lib/profiles';
@@ -115,8 +116,8 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
     unlocked && view && activeCard
       ? caloriesLine(unlocked.food, {
           everyone: showingEveryone,
-          anyAdult: profiles.some((p) => p.data.ageBand === 'adult'),
-          shownIsAdult: profiles.find((p) => p.id === selectedId)?.data.ageBand === 'adult',
+          anyAdult: profiles.some((p) => isAdult(p.data.ageBand)),
+          shownIsAdult: (() => { const p = profiles.find((x) => x.id === selectedId); return p ? isAdult(p.data.ageBand) : false; })(),
         })
       : null;
 

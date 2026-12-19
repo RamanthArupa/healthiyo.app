@@ -4,6 +4,7 @@ import {
   ALLERGY_LABELS,
   CONDITION_LABELS,
   DIET_LABELS,
+  SEX_LABELS,
 } from '../../shared/profile';
 import { addDemoProfiles, deleteProfile, type ProfileRow } from '../lib/profiles';
 import type { ReactionRecord } from '../../shared/reactions';
@@ -102,7 +103,13 @@ export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged
                 </span>
                 <span className="profile-compact-text">
                   <span className="profile-compact-name">{p.label}</span>
-                  <span className="hint">{AGE_BAND_LABELS[d.ageBand]}</span>
+                  {d.ageBand !== 'adult' && d.sex !== 'not_said' ? (
+                    <span className="hint">
+                      {AGE_BAND_LABELS[d.ageBand]} · {SEX_LABELS[d.sex]}
+                    </span>
+                  ) : (
+                    <span className="hint link-btn inline-link">Add age and sex</span>
+                  )}
                   <span className="chips profile-chips">
                     {d.conditions.map((c) => (
                       <span key={c} className="pill">{CONDITION_LABELS[c]}</span>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ALLERGY_LABELS } from '../../shared/profile';
+import { ALLERGY_LABELS, isAdult } from '../../shared/profile';
 import { checkDish, type DishCheck, type MenuDish, type PublicMenu as LegacyMenu } from '../../shared/menuCheck';
 import type { MenuSnapshot } from '../../shared/menuProvider';
 import { STATUS_WORDS, STRICTNESS, buildHousehold, type HouseholdView } from '../../shared/household';
@@ -184,8 +184,8 @@ export default function PublicMenu({ slug, profiles, onBack }: Props) {
   // Display-only calories: adults only, never on a child's card, never in a verdict.
   const viewingAdult =
     viewId === 'everyone'
-      ? profiles.some((p) => p.data.ageBand === 'adult')
-      : profiles.find((p) => p.id === viewId)?.data.ageBand === 'adult';
+      ? profiles.some((p) => isAdult(p.data.ageBand))
+      : (() => { const p = profiles.find((x) => x.id === viewId); return p ? isAdult(p.data.ageBand) : false; })();
 
   return (
     <div className="sheet">

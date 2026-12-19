@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ageBandFromSpeech,
   applyFollowUpAnswers,
+  canBePregnant,
+  isAdult,
+  isChild,
+  sexFromSpeech,
   emptyProfileData,
   normalizeProfileData,
   sanitizeFollowUps,
@@ -104,4 +109,74 @@ test('demo profiles are valid and match the brief', () => {
   assert.equal(son.data.ageBand, '4_6');
   assert.deepEqual(son.data.conditions, ['eczema']);
   assert.deepEqual(son.data.triggerFoods, [{ food: 'milk', status: 'suspected' }]);
+});
+
+test('new age bands: children first, adults split, legacy adult accepted; sex defaults to not_said', () => {
+  const adult = normalizeProfileData({ ageBand: 'adult_30_44' });
+  assert.equal(adult.ok, true);
+  if (adult.ok) {
+    assert.equal(adult.data.ageBand, 'adult_30_44');
+    assert.equal(adult.data.sex, 'not_said');
+    assert.equal(isAdult(adult.data.ageBand), true);
+    assert.equal(isChild(adult.data.ageBand), false);
+  }
+  const legacy = normalizeProfileData({ ageBand: 'adult' });
+  assert.equal(legacy.ok, true);
+  if (legacy.ok) {
+    assert.equal(legacy.data.ageBand, 'adult');
+    assert.equal(isAdult('adult'), true);
+    assert.equal(isChild('adult'), false);
+  }
+  const teen = normalizeProfileData({ ageBand: '11_17', sex: 'female' });
+  assert.equal(teen.ok, true);
+  if (teen.ok) {
+    assert.equal(teen.data.sex, 'female');
+    assert.equal(isChild('11_17'), true);
+    assert.equal(isAdult('11_17'), false);
+  }
+  const bad = normalizeProfileData({ ageBand: 'adult_30_44', sex: 'unknown' });
+  assert.equal(bad.ok, true);
+  if (bad.ok) assert.equal(bad.data.sex, 'not_said');
+});
+
+test('pregnancy is cleared for male, 65+ and children; kept for female/not_said 18–64 and legacy adult', () => {
+  assert.equal(canBePregnant('adult_30_44', 'female'), true);
+  assert.equal(canBePregnant('adult_18_29', 'not_said'), true);
+  assert.equal(canBePregnant('adult', 'not_said'), true);
+  assert.equal(canBePregnant('adult_30_44', 'male'), false);
+  assert.equal(canBePregnant('adult_65_plus', 'female'), false);
+  assert.equal(canBePregnant('11_17', 'female'), false);
+  assert.equal(canBePregnant('under_1', 'not_said'), false);
+
+  const cases: [Record<string, unknown>, boolean][] = [
+    [{ ageBand: 'adult_30_44', sex: 'female', pregnant: true }, true],
+    [{ ageBand: 'adult_30_44', sex: 'not_said', pregnant: true }, true],
+    [{ ageBand: 'adult', pregnant: true }, true],
+    [{ ageBand: 'adult_30_44', sex: 'male', pregnant: true }, false],
+    [{ ageBand: 'adult_65_plus', sex: 'female', pregnant: true }, false],
+    [{ ageBand: '11_17', sex: 'female', pregnant: true }, false],
+    [{ ageBand: '4_6', sex: 'not_said', pregnant: true }, false],
+  ];
+  for (const [input, expected] of cases) {
+    const r = normalizeProfileData(input);
+    assert.equal(r.ok, true);
+    if (r.ok) assert.equal(r.data.pregnant, expected, JSON.stringify(input));
+  }
+});
+
+test('voice mapping: age words to fixed bands and sex words to fixed values', () => {
+  assert.equal(ageBandFromSpeech('thirty five'), 'adult_30_44');
+  assert.equal(ageBandFromSpeech('She is 35'), 'adult_30_44');
+  assert.equal(ageBandFromSpeech('twenty five'), 'adult_18_29');
+  assert.equal(ageBandFromSpeech('forty eight'), 'adult_45_64');
+  assert.equal(ageBandFromSpeech('seventy two'), 'adult_65_plus');
+  assert.equal(ageBandFromSpeech('four'), '4_6');
+  assert.equal(ageBandFromSpeech('fifteen'), '11_17');
+  assert.equal(ageBandFromSpeech('six months'), 'under_1');
+  assert.equal(ageBandFromSpeech('hello there'), null);
+  assert.equal(sexFromSpeech("she's a girl"), 'female');
+  assert.equal(sexFromSpeech('he is a boy'), 'male');
+  assert.equal(sexFromSpeech('rather not say'), 'not_said');
+  assert.equal(sexFromSpeech('prefer not to say'), 'not_said');
+  assert.equal(sexFromSpeech('banana'), null);
 });

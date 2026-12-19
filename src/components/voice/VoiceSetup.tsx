@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AGE_BANDS,
   AGE_BAND_LABELS,
+  SEXES,
+  SEX_LABELS,
   ALLERGIES,
   ALLERGY_LABELS,
   CONDITIONS,
@@ -16,7 +18,10 @@ import {
   GOAL_LABELS,
   applyFollowUpAnswers,
   emptyProfileData,
+  ageBandFromSpeech,
+  canBePregnant,
   isChild,
+  sexFromSpeech,
   normalizeProfileData,
   validateLabel,
   type FollowUpQuestion,
@@ -24,6 +29,7 @@ import {
 } from '../../../shared/profile';
 import {
   VOICE_QUESTIONS,
+  fillName,
   advanceVoiceSession,
   answerAnyoneElse,
   conditionPrompts,
@@ -48,6 +54,8 @@ interface Props {
   onDone: (profiles: VoicePerson[]) => void;
   onCancel: () => void;
   onSwitchToTap: () => void;
+  /** The account display name: redacted from model calls alongside nicknames. */
+  extraNicknames?: string[];
 }
 
 interface PersonDraft extends VoicePerson {
@@ -63,7 +71,7 @@ function blankPerson(): PersonDraft {
   return { label: '', data: emptyProfileData('adult'), transcript: [] };
 }
 
-export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
+export default function VoiceSetup({ onDone, onCancel, onSwitchToTap, extraNicknames }: Props) {
   const [phase, setPhase] = useState<Phase>('start');
   const [persons, setPersons] = useState<PersonDraft[]>([blankPerson()]);
   const [session, setSession] = useState<VoiceSessionState>(startVoiceSession());
@@ -118,7 +126,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
       if (stage === 1) return VOICE_QUESTIONS.pregnant;
       if (stage === 2) return VOICE_QUESTIONS.eczemaTriggers;
     }
-    return VOICE_QUESTIONS[qid];
+    return fillName(VOICE_QUESTIONS[qid], person.label || 'this person');
   };
 
   // Speak the current question out loud (en-GB).
@@ -194,6 +202,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
   const chipsFor = (qid: VoiceQuestionId, stage: number, data: ProfileData, label: string): NotedChip[] => {
     if (qid === 'nickname') return label ? [{ label }] : [];
     if (qid === 'ageBand') return [{ label: AGE_BAND_LABELS[data.ageBand] }];
+    if (qid === 'sex') return [{ label: SEX_LABELS[data.sex] }];
     if (qid === 'conditions') {
       if (stage === 1) return [{ label: data.pregnant ? 'Pregnant' : 'Not pregnant' }];
       if (stage === 2) return data.triggerFoods.map((t) => ({ label: t.food, detail: t.status }));
@@ -218,8 +227,8 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
         const next: ProfileData = { ...p.data, ...patch };
         if (patch.ageBand && isChild(patch.ageBand)) {
           next.goal = 'none';
-          next.pregnant = false;
         }
+        if (!canBePregnant(next.ageBand, next.sex)) next.pregnant = false;
         if (patch.allergies) next.severeAllergies = p.data.severeAllergies.filter((a) => patch.allergies!.includes(a));
         if (patch.triggerFoods) {
           const merged = [...p.data.triggerFoods];
@@ -241,8 +250,8 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
     const base = { ...person.data, ...patch };
     if (patch.ageBand && isChild(patch.ageBand)) {
       base.goal = 'none';
-      base.pregnant = false;
     }
+    if (!canBePregnant(base.ageBand, base.sex)) base.pregnant = false;
     if (patch.allergies) base.severeAllergies = person.data.severeAllergies.filter((a) => patch.allergies!.includes(a));
     if (patch.triggerFoods) {
       const merged = [...person.data.triggerFoods];
@@ -278,6 +287,22 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
       return;
     }
 
+    // Age and sex answers map to fixed values in code first; the model is only a fallback.
+    if (qid === 'ageBand') {
+      const band = ageBandFromSpeech(text);
+      if (band) {
+        showNoted(qid, 0, { ageBand: band }, text, false, language);
+        return;
+      }
+    }
+    if (qid === 'sex') {
+      const sx = sexFromSpeech(text);
+      if (sx) {
+        showNoted(qid, 0, { sex: sx }, text, false, language);
+        return;
+      }
+    }
+
     const effective = qid === 'conditions' && condStage === 2 ? 'triggers' : qid;
     setBusy(true);
     try {
@@ -286,7 +311,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
         body: JSON.stringify({
           question: effective,
           text,
-          nicknames: persons.map((p) => p.label).filter(Boolean),
+          nicknames: [...persons.map((p) => p.label), ...(extraNicknames ?? [])].filter(Boolean),
         }),
       });
       const body = (await res.json().catch(() => ({}))) as {
@@ -490,7 +515,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
   const onContinue = () => {
     // Conditions has up to three stages: conditions, pregnancy (adults), eczema triggers.
     if (currentQuestion === 'conditions') {
-      const adult = !isChild(person.data.ageBand);
+      const adult = canBePregnant(person.data.ageBand, person.data.sex);
       const eczema = person.data.conditions.includes('eczema');
       if (condStage === 0) {
         if (adult) {
@@ -668,9 +693,22 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
         <div>
           <p className="field-label">Age group</p>
           <div className="chips">
-            {AGE_BANDS.map((b) => chip(person.data.ageBand === b, AGE_BAND_LABELS[b], () => updateData({ ageBand: b, ...(isChild(b) ? { goal: 'none', pregnant: false } : {}) }), b))}
+            {AGE_BANDS.filter((b) => b !== 'adult' || person.data.ageBand === 'adult').map((b) => chip(person.data.ageBand === b, AGE_BAND_LABELS[b], () => updateData({ ageBand: b, ...(isChild(b) ? { goal: 'none' } : {}), ...(canBePregnant(b, person.data.sex) ? {} : { pregnant: false }) }), b))}
           </div>
           <button type="button" className="secondary" onClick={() => applyTap({ ageBand: person.data.ageBand })}>
+            Use this
+          </button>
+        </div>
+      );
+    }
+    if (qid === 'sex') {
+      return (
+        <div>
+          <p className="field-label">Sex</p>
+          <div className="chips">
+            {SEXES.map((sx) => chip(person.data.sex === sx, SEX_LABELS[sx], () => updateData({ sex: sx, ...(canBePregnant(person.data.ageBand, sx) ? {} : { pregnant: false }) }), sx))}
+          </div>
+          <button type="button" className="secondary" onClick={() => applyTap({ sex: person.data.sex })}>
             Use this
           </button>
         </div>
@@ -801,7 +839,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
   // --- Render ----------------------------------------------------------------
 
   const prompt = promptFor(currentQuestion, condStage);
-  const showConditionsContext = currentQuestion === 'conditions' && condStage === 0 && conditionPrompts(person.data.ageBand, person.data.conditions).length > 0;
+  const showConditionsContext = currentQuestion === 'conditions' && condStage === 0 && conditionPrompts(person.data.ageBand, person.data.conditions, person.data.sex).length > 0;
 
   return (
     <div className="voice-setup">
@@ -852,7 +890,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
               listeningNote={browserListening ? 'Listening (browser speech)… tap the mic to stop' : undefined}
             />
             {showConditionsContext && (
-              <p className="hint voice-extra-prompt">Then: {conditionPrompts(person.data.ageBand, person.data.conditions).slice(1).join(' ')}</p>
+              <p className="hint voice-extra-prompt">Then: {conditionPrompts(person.data.ageBand, person.data.conditions, person.data.sex).slice(1).join(' ')}</p>
             )}
           </>
         )}
@@ -947,6 +985,17 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
               resetStep();
             }}
             onSave={() => void save()}
+            onPatch={(i, patch) => {
+              setPersons((list) =>
+                list.map((p, idx) => {
+                  if (idx !== i) return p;
+                  const data = { ...p.data, ...patch };
+                  if (patch.ageBand && isChild(patch.ageBand)) data.goal = 'none';
+                  if (!canBePregnant(data.ageBand, data.sex)) data.pregnant = false;
+                  return { ...p, data };
+                }),
+              );
+            }}
           />
         )}
       </div>

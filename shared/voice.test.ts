@@ -43,9 +43,9 @@ test('uncertain wording makes a trigger suspected; confirmed only with doctor or
 });
 
 test('children skip the goal question and the pregnancy prompt', () => {
-  assert.deepEqual(questionsFor('4_6'), ['nickname', 'ageBand', 'conditions', 'allergies', 'diets']);
-  assert.deepEqual(questionsFor('under_1'), ['nickname', 'ageBand', 'conditions', 'allergies', 'diets']);
-  assert.deepEqual(questionsFor('adult'), ['nickname', 'ageBand', 'conditions', 'allergies', 'diets', 'goal']);
+  assert.deepEqual(questionsFor('4_6'), ['nickname', 'ageBand', 'sex', 'conditions', 'allergies', 'diets']);
+  assert.deepEqual(questionsFor('under_1'), ['nickname', 'ageBand', 'sex', 'conditions', 'allergies', 'diets']);
+  assert.deepEqual(questionsFor('adult'), ['nickname', 'ageBand', 'sex', 'conditions', 'allergies', 'diets', 'goal']);
 
   const childPrompts = conditionPrompts('4_6', []);
   assert.ok(!childPrompts.some((p) => /pregnant/i.test(p)));

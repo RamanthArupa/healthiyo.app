@@ -124,7 +124,7 @@ test('one-time token works once, expires after 60 s, and belongs to one user onl
   const token = createExportToken('user-a', 'a@example.com', t0);
   assert.equal(token.length, 64);
   // first use resolves to that one user
-  assert.deepEqual(resolveExportToken(token, t0 + 1000), { userId: 'user-a', email: 'a@example.com' });
+  assert.deepEqual(resolveExportToken(token, t0 + 1000), { userId: 'user-a', email: 'a@example.com', name: null });
   // second use fails
   assert.equal(resolveExportToken(token, t0 + 1000), null);
 

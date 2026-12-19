@@ -2,7 +2,7 @@
 // together reproduce the original single-engine rules exactly.
 // Deterministic: no model ever decides safety.
 
-import { ALLERGIES, type Allergy, type Condition, type ProfileData } from '../profile';
+import { ALLERGIES, isChild, type Allergy, type Condition, type ProfileData } from '../profile';
 import type { PackFinding, RulePack } from './types';
 
 // ---------------------------------------------------------------------------
@@ -100,7 +100,7 @@ export function thresholdsFor(profile: ProfileData, isDrink: boolean): Threshold
     if (rule.red !== undefined) limits[rule.nutrient].red = Math.min(limits[rule.nutrient].red, rule.red);
   }
 
-  if (profile.ageBand !== 'adult') {
+  if (isChild(profile.ageBand)) {
     cared.add('salt');
     cared.add('sugars');
   }
@@ -628,7 +628,7 @@ const pregnancy: RulePack<FoodProduct> = {
 /** Children: honey for under-1s and high caffeine (step 1); any caffeine (step 4). */
 const children: RulePack<FoodProduct> = {
   id: 'food-children',
-  appliesTo: (profile) => profile.ageBand !== 'adult',
+  appliesTo: (profile) => isChild(profile.ageBand),
   findings(product, profile) {
     const ingredients = product.ingredients ?? '';
     const hasIngredients = ingredients.trim().length > 0;

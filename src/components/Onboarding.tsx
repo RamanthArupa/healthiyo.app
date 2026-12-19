@@ -13,7 +13,10 @@ import {
   GOAL_LABELS,
   MAX_LABEL,
   MAX_TRIGGER_FOOD,
+  SEXES,
+  SEX_LABELS,
   applyFollowUpAnswers,
+  canBePregnant,
   emptyProfileData,
   isChild,
   normalizeProfileData,
@@ -23,8 +26,9 @@ import {
   type ProfileData,
 } from '../../shared/profile';
 import { api } from '../lib/supabase';
-import { addDemoProfiles, createProfile, updateProfile, type ProfileRow } from '../lib/profiles';
+import { addDemoProfiles, claimSelf, createProfile, updateProfile, type ProfileRow } from '../lib/profiles';
 import DeleteProfileDialog from './DeleteProfileDialog';
+import Sheet from './Sheet';
 
 interface Props {
   initial?: ProfileRow | null;
@@ -32,6 +36,10 @@ interface Props {
   onSavedAnother: () => void;
   onCancel: () => void;
   onDeleted?: (profileId: string) => void;
+  /** The profile currently marked "This is me", if any (may be the one being edited). */
+  selfProfile?: ProfileRow | null;
+  /** Open directly on a step (e.g. Account "Your details" -> step 1). */
+  startStep?: number;
 }
 
 const TOTAL_STEPS = 5; // Who, Conditions, Allergies and diet, Follow-ups, Review
@@ -72,10 +80,13 @@ function optionLabel(q: FollowUpQuestion, opt: string): string {
   return GOAL_LABELS[opt as keyof typeof GOAL_LABELS] ?? opt;
 }
 
-export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel, onDeleted }: Props) {
+export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel, onDeleted, selfProfile, startStep }: Props) {
   const [label, setLabel] = useState(initial?.label ?? '');
-  const [data, setData] = useState<ProfileData>(initial?.data ?? emptyProfileData('adult'));
-  const [step, setStep] = useState(0);
+  const [data, setData] = useState<ProfileData>(initial?.data ?? emptyProfileData('adult_30_44'));
+  const [step, setStep] = useState(startStep ?? 0);
+  const [isSelf, setIsSelf] = useState(initial?.is_self === true);
+  const [confirmSelf, setConfirmSelf] = useState(false);
+  const otherSelf = selfProfile && selfProfile.id !== initial?.id ? selfProfile : null;
   const [triggerInput, setTriggerInput] = useState('');
   const [followUps, setFollowUps] = useState<FollowUpQuestion[]>([]);
   const [followUpAnswers, setFollowUpAnswers] = useState<Record<string, string[]>>({});
@@ -85,7 +96,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
   const [saving, setSaving] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
   useBackLayer({ id: 'delete-profile-edit', kind: 'dialog', active: confirmDel, onClose: () => setConfirmDel(false) });
-  const initialDataRef = useRef(initial?.data ?? emptyProfileData('adult'));
+  const initialDataRef = useRef(initial?.data ?? emptyProfileData('adult_30_44'));
   const requestClose = useBackLayer({
     id: 'onboarding',
     kind: 'screen',
@@ -107,11 +118,27 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
     list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 
   const setAgeBand = (ageBand: AgeBand) => {
-    if (isChild(ageBand)) {
-      update({ ageBand, goal: 'none', pregnant: false });
-    } else {
-      update({ ageBand });
+    update({
+      ageBand,
+      ...(isChild(ageBand) ? { goal: 'none' as const } : {}),
+      ...(canBePregnant(ageBand, data.sex) ? {} : { pregnant: false }),
+    });
+  };
+
+  const setSex = (sex: ProfileData['sex']) => {
+    update({ sex, ...(canBePregnant(data.ageBand, sex) ? {} : { pregnant: false }) });
+  };
+
+  const toggleSelf = () => {
+    if (isSelf) {
+      setIsSelf(false);
+      return;
     }
+    if (otherSelf) {
+      setConfirmSelf(true);
+      return;
+    }
+    setIsSelf(true);
   };
 
   const addTrigger = () => {
@@ -208,11 +235,15 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
     setError('');
     try {
       const finalProfile = finalData();
+      let savedId: string;
       if (initial) {
-        await updateProfile(initial.id, label.trim(), finalProfile);
+        await updateProfile(initial.id, label.trim(), finalProfile, false);
+        savedId = initial.id;
       } else {
-        await createProfile(label.trim(), finalProfile);
+        savedId = await createProfile(label.trim(), finalProfile);
       }
+      // Only one "This is me" per owner: clear the old one first, then set this one.
+      if (isSelf) await claimSelf(savedId);
       if (another) onSavedAnother();
       else onSaved();
     } catch (err) {
@@ -284,11 +315,33 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
               placeholder="e.g. Me, Dad, Son"
               onChange={(e) => setLabel(e.target.value)}
             />
-            <p className="field-label">Age group</p>
+            <p className="field-label">Age</p>
             <div className="chips">
-              {AGE_BANDS.map((band) => chip(data.ageBand === band, AGE_BAND_LABELS[band], () => setAgeBand(band), band))}
+              {AGE_BANDS.filter((b) => b !== 'adult' || data.ageBand === 'adult').map((band) =>
+                chip(data.ageBand === band, AGE_BAND_LABELS[band], () => setAgeBand(band), band),
+              )}
+            </div>
+            <p className="field-label">Sex</p>
+            <div className="chips">
+              {SEXES.map((s) => chip(data.sex === s, SEX_LABELS[s], () => setSex(s), s))}
             </div>
             <p className="hint">Children get extra care on salt, sugar and caffeine.</p>
+            <div className="settings-row settings-row-static this-is-me-row">
+              <span className="settings-row-text">
+                <span className="settings-row-title">This is me</span>
+                <span className="settings-row-sub">Shown on your Account as your age and sex</span>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isSelf}
+                aria-label="This is me"
+                className={`switch${isSelf ? ' on' : ''}`}
+                onClick={toggleSelf}
+              >
+                <span className="switch-knob" />
+              </button>
+            </div>
             {!initial && (
               <button type="button" className="link-btn" onClick={() => void loadDemo()}>
                 Load demo family
@@ -321,7 +374,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
                   </button>
                 );
               })}
-              {!child && (
+              {canBePregnant(data.ageBand, data.sex) && (
                 <button
                   type="button"
                   className={`option-card${data.pregnant ? ' selected' : ''}`}
@@ -560,6 +613,28 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
           </div>
         )}
       </main>
+
+      {confirmSelf && otherSelf && (
+        <Sheet onClose={() => setConfirmSelf(false)} label="Move This is me" className="settings-sheet">
+          <h2>Move "This is me"?</h2>
+          <p className="hint">
+            {otherSelf.label} is currently marked as you. {name} will replace them on your Account.
+          </p>
+          <button
+            type="button"
+            className="scan-primary"
+            onClick={() => {
+              setIsSelf(true);
+              setConfirmSelf(false);
+            }}
+          >
+            Move it to {name}
+          </button>
+          <button type="button" className="ghost-btn" onClick={() => setConfirmSelf(false)}>
+            Cancel
+          </button>
+        </Sheet>
+      )}
 
       {confirmDel && initial && (
         <DeleteProfileDialog

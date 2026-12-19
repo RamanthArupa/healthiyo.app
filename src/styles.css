@@ -3730,3 +3730,52 @@ h1,
     }
   }
 }
+
+/* --- Account details, profile header button, voice confirm chips ----------- */
+
+.settings-profile-btn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 16px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+  font-weight: 400;
+}
+
+.settings-profile-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-profile-btn .settings-chevron {
+  color: var(--muted);
+  flex: none;
+}
+
+.this-is-me-row {
+  margin-top: 8px;
+  padding-left: 0;
+  border-top: 1px dashed var(--line);
+}
+
+.details-email-row {
+  padding: 0;
+}
+
+.details-self-line {
+  font-weight: 600;
+}
+
+.confirm-chips {
+  margin-top: 10px;
+  padding-left: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

@@ -43,6 +43,8 @@ async function rows<T>(query: Builder<T>): Promise<T[]> {
 
 export interface ExportData {
   exportedAt: string;
+  /** Account display name (never a token or id). */
+  name: string | null;
   profiles: Record<string, unknown>[];
   scans: { date: unknown; barcode: unknown; name: string | null; verdict: unknown }[];
   reactions: Record<string, unknown>[];
@@ -52,9 +54,9 @@ export interface ExportData {
 }
 
 /** Everything this user owns, in one JSON-serialisable object. Photos, model-call internals and other users' rows are never included. */
-export async function buildExport(db: DbLike, userId: string): Promise<ExportData> {
+export async function buildExport(db: DbLike, userId: string, name: string | null = null): Promise<ExportData> {
   const profiles = await rows(
-    db.from('profiles').select('label, data, created_at').eq('owner_id', userId).order('created_at', { ascending: true }),
+    db.from('profiles').select('label, data, is_self, created_at').eq('owner_id', userId).order('created_at', { ascending: true }),
   );
   const scanRows = await rows(
     db.from('scans')
@@ -109,6 +111,7 @@ export async function buildExport(db: DbLike, userId: string): Promise<ExportDat
 
   return {
     exportedAt: new Date().toISOString(),
+    name,
     profiles,
     scans,
     reactions,
@@ -158,7 +161,15 @@ export const exportAccount: RequestHandler = async (_req, res) => {
     return;
   }
   try {
-    const data = await buildExport(admin as unknown as DbLike, res.locals.userId);
+    let name: string | null = null;
+    try {
+      const { data: u } = await admin.auth.admin.getUserById(res.locals.userId);
+      const meta = (u?.user?.user_metadata ?? {}) as { display_name?: string; full_name?: string };
+      name = (meta.display_name || meta.full_name || '').trim() || null;
+    } catch {
+      name = null;
+    }
+    const data = await buildExport(admin as unknown as DbLike, res.locals.userId, name);
     const date = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Disposition', `attachment; filename="healthiyo-export-${date}.json"`);
     res.type('application/json').send(JSON.stringify(data, null, 2));

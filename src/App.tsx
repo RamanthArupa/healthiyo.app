@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { api, ensureUser, supabase } from './lib/supabase';
-import { listProfiles, type ProfileRow } from './lib/profiles';
+import { claimSelf, createProfile, listProfiles, type ProfileRow } from './lib/profiles';
+import { emptyProfileData } from '../shared/profile';
 import { listReactions, type ReactionDraft, type ScanRow } from './lib/reactions';
 import { splitLabelIngredients, type ReactionRecord } from '../shared/reactions';
 import Onboarding from './components/Onboarding';
@@ -311,6 +312,7 @@ export default function App() {
   if (showVoice) {
     return (
       <VoiceSetup
+        extraNicknames={[((user?.user_metadata ?? {}) as { display_name?: string; full_name?: string }).display_name, ((user?.user_metadata ?? {}) as { display_name?: string; full_name?: string }).full_name].filter((x): x is string => Boolean(x && x.trim()))}
         onDone={() => {
           setShowVoice(false);
           void loadProfiles();
@@ -334,6 +336,7 @@ export default function App() {
         onDeleted={(id) => {
           if (selectedId === id) setSelectedId('everyone');
         }}
+        selfProfile={profiles.find((p) => p.is_self) ?? null}
         onSaved={() => {
           setEditing(null);
           void loadProfiles();
@@ -552,6 +555,28 @@ export default function App() {
               onShowInstall={() => setShowInstall(true)}
               onShowComingSoon={() => setShowComingSoon(true)}
               onShowMenus={() => setShowMenus(true)}
+              selfProfile={profiles.find((p) => p.is_self) ?? null}
+              onEditSelf={(p) => {
+                setTab('profiles');
+                setOnboardKey((k) => k + 1);
+                setEditing(p);
+              }}
+              onAddSelf={(firstName) => {
+                void (async () => {
+                  try {
+                    const id = await createProfile(firstName, emptyProfileData('adult_30_44'));
+                    await claimSelf(id);
+                    showToast(`${firstName} added`);
+                    await loadProfiles();
+                    setTab('profiles');
+                    setOnboardKey((k) => k + 1);
+                    const created = (await listProfiles()).find((p) => p.id === id);
+                    if (created) setEditing(created);
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Could not add you to the family', 'error');
+                  }
+                })();
+              }}
               initialSheet={accountPrompt}
               onInitialSheetUsed={() => setAccountPrompt(null)}
             />

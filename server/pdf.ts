@@ -10,7 +10,7 @@ import PDFDocument from 'pdfkit';
 import { creditReasonWords } from '../shared/credits';
 import { STATUS_WORDS, STRICTNESS } from '../shared/household';
 import type { VerdictStatus } from '../shared/foodVerdict';
-import { AGE_BAND_LABELS, ALLERGY_LABELS, CONDITION_LABELS, DIET_LABELS, type ProfileData } from '../shared/profile';
+import { AGE_BAND_LABELS, ALLERGY_LABELS, CONDITION_LABELS, DIET_LABELS, SEX_LABELS, type ProfileData } from '../shared/profile';
 import { REACTION_KIND_LABELS, type ReactionKind } from '../shared/reactions';
 import { admin } from './supabaseAdmin';
 import type { Builder, DbLike } from './account';
@@ -51,9 +51,10 @@ async function rows<T>(q: Builder<T>): Promise<T[]> {
 }
 
 export interface PdfData {
+  name: string | null;
   email: string | null;
   exportedAt: Date;
-  profiles: { id: string; label: string; data: ProfileData }[];
+  profiles: { id: string; label: string; data: ProfileData; is_self: boolean }[];
   scans: { created_at: string; barcode: string | null; source: string; product: { name?: string } | null; verdict: { status?: string; reason?: string } | null; profile_id: string }[];
   reactions: { occurred_on: string; profile_id: string; food_name: string; kinds: string[]; hours_after: number | null; ingredients: string[]; note: string | null }[];
   ledger: { created_at: string; delta: number; reason: string }[];
@@ -61,9 +62,9 @@ export interface PdfData {
 }
 
 /** Loads only this user's rows (every query filters by owner_id). */
-export async function loadPdfData(db: DbLike, userId: string, email: string | null): Promise<PdfData> {
+export async function loadPdfData(db: DbLike, userId: string, email: string | null, name: string | null = null): Promise<PdfData> {
   const profilesRaw = await rows(
-    db.from('profiles').select('id, label, data, created_at').eq('owner_id', userId).order('created_at', { ascending: true }),
+    db.from('profiles').select('id, label, data, is_self, created_at').eq('owner_id', userId).order('created_at', { ascending: true }),
   );
   const scansRaw = await rows(
     db
@@ -99,9 +100,10 @@ export async function loadPdfData(db: DbLike, userId: string, email: string | nu
   }
 
   return {
+    name,
     email,
     exportedAt: new Date(),
-    profiles: profilesRaw.map((p) => ({ id: String(p.id), label: String(p.label), data: (p.data ?? {}) as ProfileData })),
+    profiles: profilesRaw.map((p) => ({ id: String(p.id), label: String(p.label), data: (p.data ?? {}) as ProfileData, is_self: p.is_self === true })),
     scans: scansRaw.map((s) => ({
       created_at: String(s.created_at),
       barcode: (s.barcode as string | null) ?? null,
@@ -200,7 +202,7 @@ function drawReport(doc: PDFKit.PDFDocument, data: PdfData): void {
   doc.font(semibold).fontSize(22).fillColor(COLOR.ink).text('Your Healthiyo data', PAGE_MARGIN, doc.y);
   doc.font(regular).fontSize(10).fillColor(COLOR.muted);
   doc.text(
-    `Account: ${data.email ?? 'Guest'}  ·  Exported ${fmtDateTime(data.exportedAt.toISOString())} (Dubai time, GST)`,
+    `Account: ${data.name ? `${data.name} · ` : ''}${data.email ?? 'Guest'}  ·  Exported ${fmtDateTime(data.exportedAt.toISOString())} (Dubai time, GST)`,
     PAGE_MARGIN,
     doc.y + 4,
   );
@@ -287,20 +289,22 @@ function drawReport(doc: PDFKit.PDFDocument, data: PdfData): void {
   heading('Family profiles');
   table(
     [
-      { label: 'Nickname', width: width * 0.14 },
-      { label: 'Age group', width: width * 0.12 },
-      { label: 'Conditions', width: width * 0.16 },
-      { label: 'Allergies', width: width * 0.16 },
-      { label: 'Diet', width: width * 0.14 },
-      { label: 'Trigger foods', width: width * 0.28 },
+      { label: 'Nickname', width: width * 0.15 },
+      { label: 'Age group', width: width * 0.11 },
+      { label: 'Sex', width: width * 0.11 },
+      { label: 'Conditions', width: width * 0.14 },
+      { label: 'Allergies', width: width * 0.14 },
+      { label: 'Diet', width: width * 0.11 },
+      { label: 'Trigger foods', width: width * 0.24 },
     ],
     data.profiles.map((p) => {
       const d = p.data;
       const allergies = (d.allergies ?? []).map((a) => `${ALLERGY_LABELS[a] ?? a}${(d.severeAllergies ?? []).includes(a) ? ' (severe)' : ''}`).join(', ');
       const triggers = (d.triggerFoods ?? []).map((t) => `${t.food} (${t.status})`).join(', ');
       return [
-        p.label,
+        p.is_self ? `${p.label} (you)` : p.label,
         AGE_BAND_LABELS[d.ageBand] ?? String(d.ageBand ?? ''),
+        SEX_LABELS[d.sex ?? 'not_said'] ?? 'Prefer not to say',
         (d.conditions ?? []).map((c) => CONDITION_LABELS[c] ?? c).join(', ') + (d.pregnant ? ', Pregnant' : ''),
         allergies,
         (d.diets ?? []).map((x) => DIET_LABELS[x] ?? x).join(', '),
@@ -403,7 +407,7 @@ function drawReport(doc: PDFKit.PDFDocument, data: PdfData): void {
 }
 
 /** Core of the PDF route, split out so tests can pass a fake db and mock res. */
-export async function handlePdfExport(deps: { db?: unknown; userId?: string; email?: string | null }, res: Response): Promise<void> {
+export async function handlePdfExport(deps: { db?: unknown; userId?: string; email?: string | null; name?: string | null }, res: Response): Promise<void> {
   if (!deps.userId) {
     res.status(401).json({ error: 'Missing access token' });
     return;
@@ -413,7 +417,7 @@ export async function handlePdfExport(deps: { db?: unknown; userId?: string; ema
     return;
   }
   try {
-    const data = await loadPdfData(deps.db as DbLike, deps.userId, deps.email ?? null);
+    const data = await loadPdfData(deps.db as DbLike, deps.userId, deps.email ?? null, deps.name ?? null);
     const pdf = await renderPdf(data);
     const date = new Date().toISOString().slice(0, 10);
     res.setHeader('Content-Disposition', `attachment; filename="healthiyo-data-${date}.pdf"`);
@@ -429,34 +433,35 @@ export async function handlePdfExport(deps: { db?: unknown; userId?: string; ema
 // --- One-time download links (for Android's download manager in the PWA) ------
 
 export const EXPORT_TOKEN_TTL_MS = 60_000;
-const exportTokens = new Map<string, { userId: string; email: string | null; expiresAt: number }>();
+const exportTokens = new Map<string, { userId: string; email: string | null; name: string | null; expiresAt: number }>();
 
 /** Creates a random 32-byte token tied to one user, valid for 60 seconds. */
-export function createExportToken(userId: string, email: string | null, now = Date.now()): string {
+export function createExportToken(userId: string, email: string | null, now = Date.now(), name: string | null = null): string {
   for (const [k, v] of exportTokens) {
     if (v.expiresAt <= now) exportTokens.delete(k);
   }
   const token = randomBytes(32).toString('hex');
-  exportTokens.set(token, { userId, email, expiresAt: now + EXPORT_TOKEN_TTL_MS });
+  exportTokens.set(token, { userId, email, name, expiresAt: now + EXPORT_TOKEN_TTL_MS });
   return token;
 }
 
 /** Resolves a token once; expired or unknown tokens return null. */
-export function resolveExportToken(token: string, now = Date.now()): { userId: string; email: string | null } | null {
+export function resolveExportToken(token: string, now = Date.now()): { userId: string; email: string | null; name: string | null } | null {
   const entry = exportTokens.get(token);
   if (!entry) return null;
   exportTokens.delete(token); // one-time
   if (entry.expiresAt <= now) return null;
-  return { userId: entry.userId, email: entry.email };
+  return { userId: entry.userId, email: entry.email, name: entry.name };
 }
 
-async function emailFor(userId: string): Promise<string | null> {
-  if (!admin) return null;
+async function userInfo(userId: string): Promise<{ email: string | null; name: string | null }> {
+  if (!admin) return { email: null, name: null };
   try {
     const { data } = await admin.auth.admin.getUserById(userId);
-    return data.user?.email ?? null;
+    const meta = (data.user?.user_metadata ?? {}) as { display_name?: string; full_name?: string };
+    return { email: data.user?.email ?? null, name: (meta.display_name || meta.full_name || '').trim() || null };
   } catch {
-    return null;
+    return { email: null, name: null };
   }
 }
 
@@ -467,8 +472,8 @@ export const exportLink: RequestHandler = async (_req, res) => {
     res.status(401).json({ error: 'Missing access token' });
     return;
   }
-  const email = await emailFor(userId);
-  const token = createExportToken(userId, email);
+  const { email, name } = await userInfo(userId);
+  const token = createExportToken(userId, email, Date.now(), name);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ url: `/api/account/export.pdf?t=${token}` });
 };
@@ -486,10 +491,10 @@ export const exportPdf: RequestHandler = async (req, res) => {
       res.status(404).json({ error: 'This download link has expired. Go back to the app and try again.' });
       return;
     }
-    await handlePdfExport({ db: admin, userId: resolved.userId, email: resolved.email }, res);
+    await handlePdfExport({ db: admin, userId: resolved.userId, email: resolved.email, name: resolved.name }, res);
     return;
   }
   const userId: string | undefined = res.locals.userId;
-  const email = userId ? await emailFor(userId) : null;
-  await handlePdfExport({ db: admin, userId, email }, res);
+  const info = userId ? await userInfo(userId) : { email: null, name: null };
+  await handlePdfExport({ db: admin, userId, email: info.email, name: info.name }, res);
 };

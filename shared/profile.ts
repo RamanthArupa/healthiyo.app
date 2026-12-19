@@ -1,15 +1,34 @@
 // Profile schema shared by browser and server. Fixed option lists only.
 
-export const AGE_BANDS = ['adult', 'under_1', '1_3', '4_6', '7_10', '11_17'] as const;
+// Children first, then adults. Legacy 'adult' is kept only so old rows stay
+// valid; it renders as "Adult, age not set".
+export const AGE_BANDS = ['under_1', '1_3', '4_6', '7_10', '11_17', 'adult_18_29', 'adult_30_44', 'adult_45_64', 'adult_65_plus', 'adult'] as const;
 export type AgeBand = (typeof AGE_BANDS)[number];
 
+export const CHILD_AGE_BANDS: readonly AgeBand[] = ['under_1', '1_3', '4_6', '7_10', '11_17'];
+/** The bands where pregnancy can be offered (65+ and children are excluded). */
+export const PREGNANCY_AGE_BANDS: readonly AgeBand[] = ['adult_18_29', 'adult_30_44', 'adult_45_64', 'adult'];
+
 export const AGE_BAND_LABELS: Record<AgeBand, string> = {
-  adult: 'Adult',
   under_1: 'Under 1',
   '1_3': '1–3 years',
   '4_6': '4–6 years',
   '7_10': '7–10 years',
   '11_17': '11–17 years',
+  adult_18_29: '18–29',
+  adult_30_44: '30–44',
+  adult_45_64: '45–64',
+  adult_65_plus: '65+',
+  adult: 'Adult, age not set',
+};
+
+export const SEXES = ['female', 'male', 'not_said'] as const;
+export type Sex = (typeof SEXES)[number];
+
+export const SEX_LABELS: Record<Sex, string> = {
+  female: 'Female',
+  male: 'Male',
+  not_said: 'Prefer not to say',
 };
 
 export const CONDITIONS = ['high_bp', 'diabetes', 'cholesterol_heart', 'kidney', 'asthma', 'eczema'] as const;
@@ -71,6 +90,7 @@ export interface TriggerFood {
 
 export interface ProfileData {
   ageBand: AgeBand;
+  sex: Sex;
   conditions: Condition[];
   pregnant: boolean;
   allergies: Allergy[];
@@ -87,7 +107,16 @@ export const MAX_NOTES = 500;
 export const MAX_TRIGGER_FOOD = 80;
 
 export function isChild(ageBand: AgeBand): boolean {
-  return ageBand !== 'adult';
+  return (CHILD_AGE_BANDS as readonly string[]).includes(ageBand);
+}
+
+export function isAdult(ageBand: AgeBand): boolean {
+  return !isChild(ageBand);
+}
+
+/** Pregnancy is offered only to female/not-said adults aged 18–64 (or legacy adult). */
+export function canBePregnant(ageBand: AgeBand, sex: Sex): boolean {
+  return (PREGNANCY_AGE_BANDS as readonly string[]).includes(ageBand) && sex !== 'male';
 }
 
 export function validateLabel(label: string): string | null {
@@ -110,6 +139,7 @@ function pickList<T extends string>(value: unknown, allowed: readonly T[]): T[] 
 export function emptyProfileData(ageBand: AgeBand = 'adult'): ProfileData {
   return {
     ageBand,
+    sex: 'not_said',
     conditions: [],
     pregnant: false,
     allergies: [],
@@ -138,13 +168,14 @@ export function normalizeProfileData(input: unknown): { ok: true; data: ProfileD
   if (!ageBand) return { ok: false, errors };
 
   const child = isChild(ageBand);
+  const sex: Sex = typeof raw.sex === 'string' && (SEXES as readonly string[]).includes(raw.sex) ? (raw.sex as Sex) : 'not_said';
   const conditions = pickList(raw.conditions, CONDITIONS);
   const allergies = pickList(raw.allergies, ALLERGIES);
   // Severe flags only make sense on allergies the profile actually has.
   const severeAllergies = pickList(raw.severeAllergies, ALLERGIES).filter((a) => allergies.includes(a));
   const diets = pickList(raw.diets, DIETS);
   const goal = child ? 'none' : pickList([raw.goal], GOALS)[0] ?? 'none';
-  const pregnant = !child && raw.pregnant === true;
+  const pregnant = canBePregnant(ageBand, sex) && raw.pregnant === true;
 
   const triggerFoods: TriggerFood[] = [];
   if (conditions.includes('eczema') && Array.isArray(raw.triggerFoods)) {
@@ -166,7 +197,7 @@ export function normalizeProfileData(input: unknown): { ok: true; data: ProfileD
 
   return {
     ok: true,
-    data: { ageBand, conditions, pregnant, allergies, severeAllergies, diets, goal, triggerFoods, notes },
+    data: { ageBand, sex, conditions, pregnant, allergies, severeAllergies, diets, goal, triggerFoods, notes },
   };
 }
 
@@ -239,12 +270,70 @@ export function applyFollowUpAnswers(data: ProfileData, answers: Record<string, 
   return result.ok ? result.data : data;
 }
 
+// ---------------------------------------------------------------------------
+// Voice answers -> fixed values (pure, unit-tested)
+// ---------------------------------------------------------------------------
+
+const NUMBER_WORDS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+  ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+  seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+  sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
+};
+
+/** "thirty five" / "35" / "she's four" -> the fixed age band, or null when unmappable. */
+export function ageBandFromSpeech(text: string): AgeBand | null {
+  const t = ` ${text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim()} `;
+  if (/ (baby|infant|newborn|under one|less than a year) /.test(t) || /not yet (one|a year)/.test(t)) return 'under_1';
+  if (/ (months?|weeks?) /.test(t)) return 'under_1';
+  if (/ (teenager|teen|seventeen) /.test(t)) return '11_17';
+  if (/ (adult|grown ?up|grown ?up) /.test(t) && !/\d| (one|two|three|four|five|six|seven|eight|nine) /.test(t)) return 'adult';
+
+  // Collect numbers (digits or compound words like "thirty five").
+  let years: number | null = null;
+  const digit = t.match(/ (\d{1,3}) /);
+  if (digit) {
+    years = Number(digit[1]);
+  } else {
+    const words = t.trim().split(' ');
+    let sum: number | null = null;
+    for (const w of words) {
+      if (w === 'and') continue;
+      const n = NUMBER_WORDS[w];
+      if (n === undefined) continue;
+      if (sum === null) sum = 0;
+      sum += n === 100 ? (sum * 100 || 100) : n;
+    }
+    if (sum !== null) years = sum;
+  }
+  if (years === null) return null;
+  if (years < 1) return 'under_1';
+  if (years <= 3) return '1_3';
+  if (years <= 6) return '4_6';
+  if (years <= 10) return '7_10';
+  if (years <= 17) return '11_17';
+  if (years <= 29) return 'adult_18_29';
+  if (years <= 44) return 'adult_30_44';
+  if (years <= 64) return 'adult_45_64';
+  return 'adult_65_plus';
+}
+
+/** "she's a girl" / "rather not say" -> female | male | not_said, or null. */
+export function sexFromSpeech(text: string): Sex | null {
+  const t = ` ${text.toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ').trim()} `;
+  if (/(prefer|rather|would) ?(not|rather) ?(to)? ?(say|mention|tell)|not to say|don'?t (want to )?say/.test(t)) return 'not_said';
+  if (/ (female|woman|girl|she|lady) /.test(t)) return 'female';
+  if (/ (male|man|boy|he|guy) /.test(t)) return 'male';
+  return null;
+}
+
 /** Synthetic demo profiles used for judging and tests. */
 export const DEMO_PROFILES: { label: string; data: ProfileData }[] = [
   {
     label: 'Me',
     data: {
-      ageBand: 'adult',
+      ageBand: 'adult_30_44',
+      sex: 'not_said',
       conditions: ['high_bp'],
       pregnant: false,
       allergies: [],
@@ -258,7 +347,8 @@ export const DEMO_PROFILES: { label: string; data: ProfileData }[] = [
   {
     label: 'Dad',
     data: {
-      ageBand: 'adult',
+      ageBand: 'adult_30_44',
+      sex: 'not_said',
       conditions: ['diabetes'],
       pregnant: false,
       allergies: [],
@@ -273,6 +363,7 @@ export const DEMO_PROFILES: { label: string; data: ProfileData }[] = [
     label: 'Son',
     data: {
       ageBand: '4_6',
+      sex: 'not_said',
       conditions: ['eczema'],
       pregnant: false,
       allergies: [],

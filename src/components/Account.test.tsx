@@ -6,6 +6,8 @@ import type { User } from '@supabase/supabase-js';
 import Account, { type AccountServices } from './Account';
 import Toast from './Toast';
 import { dismissToast, currentToast } from '../lib/toast';
+import { emptyProfileData } from '../../shared/profile';
+import type { ProfileRow } from '../lib/profiles';
 
 const guest = { id: 'u1', email: null, is_anonymous: true, app_metadata: {}, identities: [] } as unknown as User;
 const saved = { id: 'u1', email: 'anita@gmail.com', is_anonymous: false, app_metadata: { provider: 'email' }, identities: [{ provider: 'email' }] } as unknown as User;
@@ -50,7 +52,7 @@ function makeServices() {
   return { services, calls };
 }
 
-function renderAccount(user: User, services: AccountServices) {
+function renderAccount(user: User, services: AccountServices, selfProfile: ProfileRow | null = null) {
   return render(
     <>
       <Account
@@ -65,6 +67,7 @@ function renderAccount(user: User, services: AccountServices) {
         onShowInstall={() => {}}
         onShowComingSoon={() => {}}
         onShowMenus={() => {}}
+        selfProfile={selfProfile}
         services={services}
       />
       <Toast />
@@ -141,4 +144,45 @@ test('Clear history calls DELETE /api/history and shows the toast', async () => 
 
   await waitFor(() => assert.equal(currentToast()?.message, 'History cleared'));
   assert.ok(calls.some((c) => c[0] === 'api' && c[1] === '/api/history' && c[2] === 'DELETE'));
+});
+
+test('Account shows the name after updateUser and the band and sex of the This is me profile', async () => {
+  const { services, calls } = makeServices();
+  const me: ProfileRow = { id: 'p-me', label: 'Me', data: { ...emptyProfileData('adult_30_44'), sex: 'female' }, is_self: true };
+  const view = renderAccount(saved, services, me);
+  // Header shows the This is me line even before any name is set.
+  assert.ok(screen.getAllByText('30–44 · Female').length > 0);
+  assert.ok(screen.getByText('Add your name'));
+
+  fireEvent.click(screen.getByRole('button', { name: /Add your name/ }));
+  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Dr Ramanth' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => assert.equal(currentToast()?.message, 'Name saved'));
+  const upd = calls.find((c) => c[0] === 'updateUser');
+  assert.deepEqual(upd?.[1], { data: { display_name: 'Dr Ramanth' } });
+
+  // After Supabase reports the new metadata, the header shows the name.
+  const withName = { ...saved, user_metadata: { display_name: 'Dr Ramanth' } } as unknown as User;
+  view.rerender(
+    <>
+      <Account
+        user={withName}
+        credits={12}
+        profilesCount={2}
+        onCreditsChanged={() => {}}
+        onAccountSwitched={() => {}}
+        onGoProfiles={() => {}}
+        onVoiceSetup={() => {}}
+        onHistoryCleared={() => {}}
+        onShowInstall={() => {}}
+        onShowComingSoon={() => {}}
+        onShowMenus={() => {}}
+        selfProfile={me}
+        services={services}
+      />
+      <Toast />
+    </>,
+  );
+  assert.ok(screen.getAllByText('Dr Ramanth').length > 0);
+  assert.ok(screen.getAllByText('30–44 · Female').length > 0);
 });

@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { PACKS, creditReasonWords } from '../../shared/credits';
+import { AGE_BAND_LABELS, SEX_LABELS } from '../../shared/profile';
+import type { ProfileRow } from '../lib/profiles';
 import { authErrorLine, isIdentityTakenError, maskEmail, sanitizeOtpCode } from '../../shared/auth';
 import { clearHistoryApi } from '../lib/reactions';
 import { listMenus } from '../lib/menus';
@@ -49,6 +51,10 @@ interface Props {
   onShowInstall: () => void;
   onShowComingSoon: () => void;
   onShowMenus: () => void;
+  /** The profile marked "This is me", if any. */
+  selfProfile?: ProfileRow | null;
+  onEditSelf?: (profile: ProfileRow) => void;
+  onAddSelf?: (firstName: string) => void;
   /** Opened from elsewhere (e.g. Welcome "I already have an account"). */
   initialSheet?: 'signin' | 'save' | null;
   onInitialSheetUsed?: () => void;
@@ -68,9 +74,10 @@ type View =
   | 'code'
   | 'buy'
   | 'download'
-  | 'clear-history';
+  | 'clear-history'
+  | 'details';
 
-const SHEETS = new Set<View>(['save', 'signin', 'signout', 'code', 'buy', 'download', 'clear-history']);
+const SHEETS = new Set<View>(['save', 'signin', 'signout', 'code', 'buy', 'download', 'clear-history', 'details']);
 
 // Safe outside Vite (node tests have no import.meta.env / build defines).
 const ENV = ((import.meta as { env?: Record<string, string | undefined> }).env ?? {}) as Record<string, string | undefined>;
@@ -390,6 +397,9 @@ export default function Account({
   onShowInstall,
   onShowComingSoon,
   onShowMenus,
+  selfProfile,
+  onEditSelf,
+  onAddSelf,
   initialSheet,
   onInitialSheetUsed,
   services,
@@ -410,6 +420,11 @@ export default function Account({
   const [resendIn, setResendIn] = useState(0);
   const [signInSuggested, setSignInSuggested] = useState(false);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const meta = (user?.user_metadata ?? {}) as { display_name?: string; full_name?: string };
+  const displayName = (meta.display_name ?? '').trim();
+  const prefillName = displayName || (meta.full_name ?? '').trim();
+  const [detailsName, setDetailsName] = useState(prefillName);
+  const [nameBusy, setNameBusy] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteWord, setDeleteWord] = useState('');
@@ -784,6 +799,27 @@ export default function Account({
     setMuted(!next);
   };
 
+  const saveName = async () => {
+    if (!supabase) return;
+    const trimmed = detailsName.trim().slice(0, 60);
+    if (trimmed.length < 1) {
+      setError('Enter a name (1 to 60 characters).');
+      return;
+    }
+    setNameBusy(true);
+    setError('');
+    setMessage('');
+    try {
+      const { error: err } = await supabase.auth.updateUser({ data: { display_name: trimmed } });
+      if (err) throw err;
+      showToast('Name saved');
+    } catch (err) {
+      reportAuthError('save name', err);
+    } finally {
+      setNameBusy(false);
+    }
+  };
+
   const openVoice = () => {
     setVoiceLabel(getPreferredVoiceName() ?? 'System English');
     setView('voice');
@@ -897,6 +933,85 @@ export default function Account({
               </div>
               <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setView('save'); }}>
                 New here? Save this guest account
+              </button>
+            </>
+          )}
+
+          {view === 'details' && (
+            <>
+              <h2>Your details</h2>
+              <label className="field-label" htmlFor="details-name">
+                Name
+              </label>
+              <div className="inline-row">
+                <input
+                  id="details-name"
+                  value={detailsName}
+                  maxLength={60}
+                  placeholder="Your name"
+                  onChange={(e) => setDetailsName(e.target.value)}
+                />
+                <button type="button" onClick={() => void saveName()} disabled={nameBusy}>
+                  {nameBusy ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+              <p className="hint">Only shown to you here. Never sent to AI models or shared pages.</p>
+
+              <p className="field-label">Email</p>
+              <div className="settings-row settings-row-static details-email-row">
+                <span className="settings-row-text">
+                  <span className="settings-row-title">{emailAddr || 'Guest (not saved yet)'}</span>
+                </span>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setError('');
+                    setMessage('');
+                    setSignInSuggested(false);
+                    setEmail(emailAddr);
+                    setView('save');
+                  }}
+                >
+                  Change email
+                </button>
+              </div>
+
+              <p className="field-label">Your age and sex</p>
+              {selfProfile ? (
+                <div className="inline-row">
+                  <span className="settings-row-title details-self-line">
+                    {AGE_BAND_LABELS[selfProfile.data.ageBand]} · {SEX_LABELS[selfProfile.data.sex]}
+                  </span>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      closeActive();
+                      onEditSelf?.(selfProfile);
+                    }}
+                  >
+                    Edit
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="scan-secondary"
+                  onClick={() => {
+                    const first =
+                      (displayName || prefillName).split(' ')[0] ||
+                      (emailAddr ? emailAddr.split('@')[0] : '') ||
+                      'Me';
+                    closeActive();
+                    onAddSelf?.(first);
+                  }}
+                >
+                  Add yourself to the family
+                </button>
+              )}
+              <button type="button" className="ghost-btn" onClick={closeActive}>
+                Close
               </button>
             </>
           )}
@@ -1025,20 +1140,25 @@ export default function Account({
 
   // --- Home --------------------------------------------------------------------
 
-  const avatarInitial = emailAddr ? emailAddr.slice(0, 1).toUpperCase() : '';
-  const subline = anonymous
-    ? "Your data is only on this device's guest account"
-    : signedInWithGoogle
-      ? 'Signed in with Google'
-      : 'Signed in with email link';
+  const avatarInitial = (displayName || emailAddr).slice(0, 1).toUpperCase();
+  const selfLine = selfProfile ? `${AGE_BAND_LABELS[selfProfile.data.ageBand]} · ${SEX_LABELS[selfProfile.data.sex]}` : '';
 
   return (
     <section className="settings">
-      {/* a. Profile header */}
+      {/* a. Profile header: tap to open "Your details" */}
       <div className="card settings-profile">
-        <div className="settings-profile-head">
+        <button
+          type="button"
+          className="settings-profile-head settings-profile-btn"
+          onClick={() => {
+            setDetailsName(prefillName);
+            setError('');
+            setMessage('');
+            setView('details');
+          }}
+        >
           <span className="avatar settings-avatar" aria-hidden="true">
-            {anonymous || !avatarInitial ? (
+            {!avatarInitial ? (
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="8.5" r="3.5" />
                 <path d="M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" />
@@ -1047,11 +1167,15 @@ export default function Account({
               avatarInitial
             )}
           </span>
-          <div>
-            <p className="settings-profile-name">{anonymous ? 'Guest' : emailAddr || 'Account'}</p>
-            <p className="hint">{subline}</p>
-          </div>
-        </div>
+          <span className="settings-profile-text">
+            <span className="settings-profile-name">{displayName || 'Add your name'}</span>
+            <span className="hint">{anonymous ? 'Guest' : emailAddr || 'Account'}</span>
+            <span className="hint">{selfLine || 'Add your age and sex'}</span>
+          </span>
+          <svg className="settings-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <path d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
         {anonymous && (
           <div className="guest-banner">
             <p>Save your account so you don't lose your family profiles and credits</p>

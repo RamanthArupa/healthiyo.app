@@ -9,8 +9,11 @@ import {
   CONDITIONS,
   DIETS,
   GOALS,
+  SEXES,
+  ageBandFromSpeech,
   emptyProfileData,
   normalizeProfileData,
+  sexFromSpeech,
   type ProfileData,
 } from '../shared/profile';
 import { isUncertainWording, redactNicknames, triggerStatusFromText } from '../shared/voice';
@@ -212,9 +215,9 @@ export const voiceTranscribe: RequestHandler = async (req, res) => {
 // Spoken answer -> fixed profile options (MODEL_ONBOARDING, strict schema)
 // ---------------------------------------------------------------------------
 
-type ParseQuestion = 'ageBand' | 'conditions' | 'allergies' | 'diets' | 'goal' | 'triggers';
+type ParseQuestion = 'ageBand' | 'sex' | 'conditions' | 'allergies' | 'diets' | 'goal' | 'triggers';
 
-const PARSE_QUESTIONS = new Set<ParseQuestion>(['ageBand', 'conditions', 'allergies', 'diets', 'goal', 'triggers']);
+const PARSE_QUESTIONS = new Set<ParseQuestion>(['ageBand', 'sex', 'conditions', 'allergies', 'diets', 'goal', 'triggers']);
 
 const item = (enumValues?: readonly string[]) => ({
   type: 'object',
@@ -238,6 +241,7 @@ const itemList = (enumValues: readonly string[]) => ({
 
 const SCHEMAS: Record<ParseQuestion, Record<string, unknown>> = {
   ageBand: { type: 'object', additionalProperties: false, required: ['ageBand'], properties: { ageBand: item(AGE_BANDS) } },
+  sex: { type: 'object', additionalProperties: false, required: ['sex'], properties: { sex: item(SEXES) } },
   conditions: {
     type: 'object',
     additionalProperties: false,
@@ -274,6 +278,7 @@ Never give advice. Never output anything outside the schema.
 
 Fixed lists:
 - ageBand: ${AGE_BANDS.join(', ')}
+- sex: ${SEXES.join(', ')}
 - conditions: ${CONDITIONS.join(', ')}
 - allergies: ${ALLERGIES.join(', ')}
 - diets: ${DIETS.join(', ')}
@@ -348,8 +353,14 @@ export const voiceParse: RequestHandler = async (req, res) => {
 
     if (question === 'ageBand') {
       const v = (parsed.ageBand as { value?: unknown; uncertain?: unknown } | undefined)?.value;
-      if (typeof v === 'string' && (AGE_BANDS as readonly string[]).includes(v)) patch = { ageBand: v as ProfileData['ageBand'] };
+      const guessed = typeof v === 'string' && (AGE_BANDS as readonly string[]).includes(v) ? (v as ProfileData['ageBand']) : ageBandFromSpeech(redacted);
+      if (guessed) patch = { ageBand: guessed };
       uncertain = uncertain || uncertainOf(parsed.ageBand);
+    } else if (question === 'sex') {
+      const v = (parsed.sex as { value?: unknown; uncertain?: unknown } | undefined)?.value;
+      const guessed = typeof v === 'string' && (SEXES as readonly string[]).includes(v) ? (v as ProfileData['sex']) : sexFromSpeech(redacted);
+      if (guessed) patch = { sex: guessed };
+      uncertain = uncertain || uncertainOf(parsed.sex);
     } else if (question === 'conditions') {
       const list = Array.isArray(parsed.conditions) ? parsed.conditions : [];
       const conditions = list
