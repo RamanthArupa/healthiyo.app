@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rankSwaps, swapsAllowed, visibleSwaps, type SwapCandidate } from './swaps';
+import { rankSwaps, swapDeltaText, swapsAllowed, visibleSwaps, type SwapCandidate } from './swaps';
 import type { VerdictStatus } from './foodVerdict';
 
 function candidate(patch: Partial<SwapCandidate> = {}): SwapCandidate {
@@ -59,4 +59,28 @@ test('sponsored reorders only within an equal rank, and only when enabled', () =
   const on = rankSwaps(original, [plainA, lowerRank, sponsored], { sponsoredEnabled: true });
   // Sponsored moves ahead of the equal-rank plain candidate, never above a better rank.
   assert.deepEqual(on.map((c) => c.barcode), ['sponsored', 'plain-a', 'lower']);
+});
+
+test('delta text names the deciding (strictest) nutrient the swap lowers', () => {
+  const readings = [
+    { nutrient: 'fat', value: 19, band: 'green' },
+    { nutrient: 'sugars', value: 7, band: 'amber' },
+    { nutrient: 'salt', value: 2, band: 'red' },
+  ];
+  // Salt is the strictest band and drops from 2.0 g to 0.74 g: -63%.
+  assert.equal(swapDeltaText(readings, { salt: 0.74, sugars: 6, fat: 5 }), '-63% salt');
+});
+
+test('delta text falls back to the next strictest nutrient when the first does not drop', () => {
+  const readings = [
+    { nutrient: 'salt', value: 2, band: 'red' },
+    { nutrient: 'sugars', value: 10, band: 'amber' },
+  ];
+  assert.equal(swapDeltaText(readings, { salt: 2.4, sugars: 5 }), '-50% sugars');
+});
+
+test('delta text is null when the swap lowers nothing', () => {
+  const readings = [{ nutrient: 'salt', value: 1, band: 'amber' }];
+  assert.equal(swapDeltaText(readings, { salt: 1.2 }), null);
+  assert.equal(swapDeltaText(readings, {}), null);
 });

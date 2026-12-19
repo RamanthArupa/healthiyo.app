@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import type { FoodProduct } from '../shared/foodVerdict';
 import type { ProductResult } from '../shared/product';
+import { admin } from './supabaseAdmin';
 
 const USER_AGENT =
   process.env.OFF_USER_AGENT || 'Healthiyo/0.1 (https://github.com/RamanthArupa/healthiyo.app)';
@@ -19,16 +20,52 @@ const OFF_FIELDS = [
   'serving_size',
   'quantity',
   'categories_tags',
+  'countries_tags',
   'image_front_small_url',
 ].join(',');
 
-const OBF_FIELDS = ['code', 'product_name', 'brands', 'ingredients_text', 'image_front_small_url', 'categories_tags'].join(',');
+const OBF_FIELDS = ['code', 'product_name', 'brands', 'ingredients_text', 'image_front_small_url', 'categories_tags', 'countries_tags'].join(',');
+
+const PRODUCT_TTL_MS = 7 * 86_400_000; // 7 days
+const SEARCH_TTL_MS = 24 * 3_600_000; // 24 hours
 
 type OffProduct = Record<string, unknown>;
 
-async function fetchProduct(host: string, barcode: string, fields: string): Promise<OffProduct | null> {
+/** Minimal structural types over the parts of the admin client used for the caches, so tests can pass a plain fake. */
+export interface CacheClient {
+  from(table: string): {
+    select(columns: string): {
+      eq(column: string, value: unknown): {
+        maybeSingle(): PromiseLike<{ data: Record<string, unknown> | null; error: { message: string } | null }>;
+      };
+    };
+    upsert(row: Record<string, unknown>, opts?: { onConflict?: string }): PromiseLike<{ error: { message: string } | null }>;
+  };
+}
+
+export interface ProductDeps {
+  /** Cache database (defaults to the admin client). */
+  db?: unknown;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+}
+
+function resolve(deps: ProductDeps) {
+  return {
+    db: (deps.db !== undefined ? deps.db : admin) as CacheClient | null,
+    fetchImpl: deps.fetchImpl ?? fetch,
+    now: deps.now ?? Date.now,
+  };
+}
+
+async function fetchProduct(
+  fetchImpl: typeof fetch,
+  host: string,
+  barcode: string,
+  fields: string,
+): Promise<OffProduct | null> {
   const url = `https://${host}/api/v2/product/${barcode}.json?fields=${fields}`;
-  const res = await fetch(url, {
+  const res = await fetchImpl(url, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
     signal: AbortSignal.timeout(8000),
   });
@@ -111,6 +148,7 @@ export function mapFood(barcode: string, p: OffProduct): ProductResult {
     imageUrl: str(p.image_front_small_url),
     ingredients,
     categories: tagList(p.categories_tags),
+    countries: tagList(p.countries_tags),
     food,
   };
 }
@@ -125,37 +163,81 @@ function mapCosmetic(barcode: string, p: OffProduct): ProductResult {
     imageUrl: str(p.image_front_small_url),
     ingredients: str(p.ingredients_text),
     categories: tagList(p.categories_tags),
+    countries: tagList(p.countries_tags),
   };
 }
 
-/** Looks up a barcode on Open Food Facts and Open Beauty Facts at once; food wins. */
-export async function lookupProduct(barcode: string): Promise<ProductResult | null> {
-  const [off, obf] = await Promise.allSettled([
-    fetchProduct('world.openfoodfacts.org', barcode, OFF_FIELDS),
-    fetchProduct('world.openbeautyfacts.org', barcode, OBF_FIELDS),
-  ]);
-
-  if (off.status === 'fulfilled' && off.value) return mapFood(barcode, off.value);
-  if (obf.status === 'fulfilled' && obf.value) return mapCosmetic(barcode, obf.value);
-  if (off.status === 'rejected' && obf.status === 'rejected') {
-    throw new Error('Product database is unreachable');
+async function readCache(db: CacheClient | null, table: string, keyColumn: string, key: string, ttlMs: number, now: number): Promise<unknown | null> {
+  if (!db) return null;
+  try {
+    const { data, error } = await db.from(table).select('json, fetched_at').eq(keyColumn, key).maybeSingle();
+    if (error || !data) return null;
+    const age = now - Date.parse(String(data.fetched_at));
+    if (!(age >= 0 && age < ttlMs)) return null;
+    return data.json ?? null;
+  } catch {
+    return null;
   }
-  return null;
 }
 
-/** Most popular products in a category tag, mapped the same way as a barcode lookup. */
-export async function searchProducts(category: string, kind: 'food' | 'cosmetic'): Promise<ProductResult[]> {
+async function writeCache(db: CacheClient | null, table: string, keyColumn: string, row: Record<string, unknown>): Promise<void> {
+  if (!db) return;
+  try {
+    await db.from(table).upsert({ [keyColumn]: row[keyColumn], ...row, fetched_at: new Date().toISOString() }, { onConflict: keyColumn });
+  } catch {
+    // Cache writes never break a lookup.
+  }
+}
+
+/** Looks up a barcode on Open Food Facts and Open Beauty Facts at once; food wins. Reads and writes product_cache (7-day TTL). */
+export async function lookupProduct(barcode: string, deps: ProductDeps = {}): Promise<ProductResult | null> {
+  const { db, fetchImpl, now } = resolve(deps);
+  const cached = await readCache(db, 'product_cache', 'barcode', barcode, PRODUCT_TTL_MS, now());
+  if (cached) return cached as ProductResult;
+
+  const [off, obf] = await Promise.allSettled([
+    fetchProduct(fetchImpl, 'world.openfoodfacts.org', barcode, OFF_FIELDS),
+    fetchProduct(fetchImpl, 'world.openbeautyfacts.org', barcode, OBF_FIELDS),
+  ]);
+
+  let product: ProductResult | null = null;
+  if (off.status === 'fulfilled' && off.value) product = mapFood(barcode, off.value);
+  else if (obf.status === 'fulfilled' && obf.value) product = mapCosmetic(barcode, obf.value);
+  else if (off.status === 'rejected' && obf.status === 'rejected') throw new Error('Product database is unreachable');
+
+  if (product) await writeCache(db, 'product_cache', 'barcode', { barcode: product.barcode, kind: product.kind, json: product });
+  return product;
+}
+
+export interface SearchOutcome {
+  ok: boolean;
+  products: ProductResult[];
+}
+
+/** Most popular products in a category tag (optionally narrowed by country). Cached 24 h under "category|country|kind". */
+export async function searchProducts(
+  category: string,
+  country: string | null,
+  kind: 'food' | 'cosmetic',
+  deps: ProductDeps = {},
+): Promise<SearchOutcome> {
+  const { db, fetchImpl, now } = resolve(deps);
+  const key = `${category}|${country ?? 'world'}|${kind}`;
+  const cached = await readCache(db, 'off_search_cache', 'key', key, SEARCH_TTL_MS, now());
+  if (Array.isArray(cached)) return { ok: true, products: cached as ProductResult[] };
+
   const host = kind === 'food' ? 'world.openfoodfacts.org' : 'world.openbeautyfacts.org';
   const fields = kind === 'food' ? OFF_FIELDS : OBF_FIELDS;
-  const url = `https://${host}/api/v2/search?categories_tags=${encodeURIComponent(category)}&fields=${fields}&page_size=48&sort_by=popularity_key`;
+  const countryParam = country ? `&countries_tags=${encodeURIComponent(country)}` : '';
+  const url = `https://${host}/api/v2/search?categories_tags=${encodeURIComponent(category)}&fields=${fields}&page_size=48&sort_by=popularity_key${countryParam}`;
   try {
-    const res = await fetch(url, {
+    const res = await fetchImpl(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) {
       console.warn('Product search returned', res.status, category);
-      return [];
+      return { ok: false, products: [] };
     }
     const json = (await res.json()) as { products?: OffProduct[] };
     const out: ProductResult[] = [];
@@ -164,10 +246,11 @@ export async function searchProducts(category: string, kind: 'food' | 'cosmetic'
       if (!code || !str(p.product_name)) continue;
       out.push(kind === 'food' ? mapFood(code, p) : mapCosmetic(code, p));
     }
-    return out;
+    await writeCache(db, 'off_search_cache', 'key', { key, json: out });
+    return { ok: true, products: out };
   } catch (err) {
     console.warn('Product search failed', category, err instanceof Error ? err.message : err);
-    return [];
+    return { ok: false, products: [] };
   }
 }
 

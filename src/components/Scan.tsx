@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FoodVerdict, FoodProduct, NutrientReading, VerdictStatus } from '../../shared/foodVerdict';
 import type { CosmeticVerdict } from '../../shared/cosmeticsVerdict';
-import { STRICTNESS, type HouseholdView } from '../../shared/household';
-import type { RankedSwap } from '../../shared/swaps';
+import { STATUS_WORDS, STRICTNESS, type HouseholdView } from '../../shared/household';
 import { caloriesLine } from '../../shared/calories';
 import { possibleTriggers, splitLabelIngredients, triggerNotes, type ReactionRecord } from '../../shared/reactions';
 import type { ProductSource } from '../../shared/product';
@@ -10,10 +9,12 @@ import type { ProfileRow } from '../lib/profiles';
 import type { ReactionDraft } from '../lib/reactions';
 import { api } from '../lib/supabase';
 import { readBarcodeFromImage } from '../lib/barcode';
+import { type SwapItem, type SwapList } from '../lib/swaps';
 import LabelScan from './LabelScan';
 import StatusIcon from './StatusIcon';
 import Sparkle from './Sparkle';
 import VoiceBar from './VoiceBar';
+import SwapCompare from './SwapCompare';
 import { unlockSpeech } from '../lib/speech';
 import Burst from './Burst';
 
@@ -46,17 +47,6 @@ interface ScanResult {
   household: HouseholdView<AnyVerdict> | null;
 }
 
-interface SwapItem extends RankedSwap {
-  headline: string;
-  statuses: { label: string; status: VerdictStatus }[];
-}
-
-interface SwapList {
-  candidates: SwapItem[];
-  blocked?: boolean;
-  reason?: string;
-}
-
 const NUTRIENT_NAMES: Record<string, string> = {
   fat: 'Fat',
   saturates: 'Saturates',
@@ -79,8 +69,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const [lastCode, setLastCode] = useState('');
   const [resultSeq, setResultSeq] = useState(0);
   const [swaps, setSwaps] = useState<SwapList | null>(null);
-  const [swapsBusy, setSwapsBusy] = useState(false);
-  const [swapsError, setSwapsError] = useState('');
+  const [swapsLoading, setSwapsLoading] = useState(false);
+  const [compare, setCompare] = useState<SwapItem | null>(null);
   const [cameraOn, setCameraOn] = useState(false);
   const [labelMode, setLabelMode] = useState(false);
 
@@ -133,7 +123,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         setResult(body);
         setResultSeq((n) => n + 1);
         setSwaps(null);
-        setSwapsError('');
+        setCompare(null);
         setTyped('');
         onCredits(body.gate.balance);
         if (body.gate.unlocked && body.household) {
@@ -149,23 +139,32 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     [onCredits],
   );
 
-  const loadSwaps = useCallback(async () => {
-    if (!result) return;
-    setSwapsBusy(true);
-    setSwapsError('');
-    try {
-      const res = await api(`/api/swaps/${result.product.barcode}`);
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? `Swaps failed (${res.status})`);
-      }
-      setSwaps((await res.json()) as SwapList);
-    } catch (err) {
-      setSwapsError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSwapsBusy(false);
-    }
-  }, [result]);
+  // "Better for everyone": load swaps automatically under red or amber food results.
+  useEffect(() => {
+    if (!result || !result.gate.unlocked || !result.household || result.product.kind !== 'food') return;
+    const st = result.household.strictest.status;
+    if (st !== 'red' && st !== 'amber') return;
+    let cancelled = false;
+    setSwaps(null);
+    setSwapsLoading(true);
+    api(`/api/swaps/${result.product.barcode}`)
+      .then(async (res) => {
+        if (!res.ok) throw new Error('swaps');
+        return (await res.json()) as SwapList;
+      })
+      .then((body) => {
+        if (!cancelled) setSwaps(body);
+      })
+      .catch(() => {
+        if (!cancelled) setSwaps({ candidates: [] });
+      })
+      .finally(() => {
+        if (!cancelled) setSwapsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [result, resultSeq]);
 
   const captureFrame = useCallback(async () => {
     const video = videoRef.current;
@@ -241,6 +240,19 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   }
 
   const household = result?.gate.unlocked ? result.household : null;
+
+  if (compare && result && household) {
+    return (
+      <SwapCompare
+        originalBarcode={result.product.barcode}
+        originalName={result.product.name}
+        originalStatuses={household.cards.map((c) => ({ label: c.label, status: c.verdict.status }))}
+        originalNutrients={result.product.food?.nutrients ?? {}}
+        swap={compare}
+        onBack={() => setCompare(null)}
+      />
+    );
+  }
   const activeCard = household
     ? (household.cards.find((c) => c.profileId === selectedId) ??
       household.cards.find((c) => c.profileId === household.strictestProfileId)!)
@@ -455,63 +467,52 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                 </div>
               )}
 
-              {household.strictest.status !== 'green' && (
-                <div className="inline-row">
-                  <button type="button" className="secondary" onClick={() => void loadSwaps()} disabled={swapsBusy}>
-                    {swapsBusy ? 'Finding swaps…' : 'Find swaps'}
-                  </button>
-                </div>
-              )}
-              {swapsBusy && <Sparkle size={72} label="Finding swaps" />}
-              {swapsError && <p className="error" role="alert">{swapsError}</p>}
-              {swaps?.blocked && <p className="hint">Swaps are blocked until the allergen panel is verified.</p>}
-              {swaps && !swaps.blocked && swaps.candidates.length === 0 && (
-                <p className="hint">No better options found in this category.</p>
-              )}
-              {swaps && swaps.candidates.length > 0 && (
-                <div>
-                  <p className="field-label">Swaps for your household</p>
-                  <ul className="plain-list">
-                    {swaps.candidates.map((c) => {
-                      const worst = c.statuses.reduce(
-                        (w, s) => (STRICTNESS[s.status] < STRICTNESS[w] ? s.status : w),
-                        c.statuses[0].status,
-                      );
-                      return (
-                        <li key={c.barcode} className={`sub-box status-border-${worst}`}>
-                          <div className="section-head">
-                            <p className="product-line">
-                              <strong>{c.name}</strong>
-                              {c.brand && <span className="hint"> · {c.brand}</span>}
-                            </p>
-                            {c.sponsored && <span className="pill">Sponsored</span>}
-                          </div>
-                          <p className={`verdict-reason status-${worst}`}>
-                            <span className="status-icon">
-                              <StatusIcon status={worst} />
-                              {c.headline}
-                            </span>
-                          </p>
-                          <div className="chips" role="group" aria-label="Verdict per person">
-                            {c.statuses.map((s) => (
-                              <span key={s.label} className="chip-btn person-chip">
-                                <span className={`dot status-bg-${s.status}`} aria-hidden="true" />
-                                {s.label}
-                              </span>
-                            ))}
-                          </div>
-                          <div className="inline-row">
-                            <button type="button" className="secondary" onClick={() => void lookup(c.barcode)}>
-                              Scan this
-                            </button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <p className="hint">Scanning a swap uses 1 credit · red results are always free.</p>
-                </div>
-              )}
+              {result.product.kind === 'food' &&
+                (household.strictest.status === 'red' || household.strictest.status === 'amber') &&
+                (swapsLoading || swaps?.retryLater || (swaps && swaps.candidates.length > 0)) && (
+                  <div className="swaps-card">
+                    <p className="field-label">Better for everyone</p>
+                    {swapsLoading && <Sparkle size={64} label="Finding swaps" />}
+                    {!swapsLoading && swaps?.retryLater && <p className="hint">Swaps will appear next time</p>}
+                    {!swapsLoading && swaps && swaps.candidates.length > 0 && (
+                      <>
+                        <ul className="plain-list">
+                          {swaps.candidates.slice(0, 3).map((c) => (
+                            <li key={c.barcode}>
+                              <button type="button" className="swap-row-btn" onClick={() => setCompare(c)}>
+                                <span className="swap-main">
+                                  <strong>{c.name}</strong>
+                                  {c.brand && <span className="hint"> · {c.brand}</span>}
+                                  {c.sponsored && <span className="pill"> Sponsored</span>}
+                                </span>
+                                <span className="swap-meta">
+                                  <span className="swap-dots">
+                                    {c.statuses.map((s) => (
+                                      <span
+                                        key={s.label}
+                                        className={`dot status-bg-${s.status}`}
+                                        role="img"
+                                        aria-label={`${s.label}: ${STATUS_WORDS[s.status]}`}
+                                        title={`${s.label}: ${STATUS_WORDS[s.status]}`}
+                                      />
+                                    ))}
+                                  </span>
+                                  {c.delta && <span className="swap-delta">{c.delta}</span>}
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                                    <path d="M9 5l7 7-7 7" />
+                                  </svg>
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="hint">
+                          Nobody gets red, and nobody is worse off than with {result.product.name}.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
 
               {result.product.kind === 'food' && (
                 <div className="inline-row">

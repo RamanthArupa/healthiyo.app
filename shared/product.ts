@@ -13,6 +13,8 @@ export interface ProductResult {
   ingredients: string | null;
   /** Category tags (general to specific), used to source swap candidates. */
   categories?: string[] | null;
+  /** Country tags, used to narrow the swap search to the scanned product's market. */
+  countries?: string[] | null;
   /** Present when kind is food. */
   food?: FoodProduct;
 }

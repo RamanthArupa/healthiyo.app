@@ -1699,3 +1699,131 @@ textarea {
     }
   }
 }
+
+/* --- Better for everyone swaps + compare view (mock 21) ----------------- */
+
+.swap-row-btn {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  text-align: left;
+  color: var(--ink);
+  min-height: 56px;
+  font-weight: 500;
+}
+
+.swap-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.swap-main strong {
+  font-weight: 600;
+}
+
+.swap-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.swap-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.swap-delta {
+  font-weight: 700;
+  color: var(--green);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.compare-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 92px 92px;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.88rem;
+}
+
+.compare-head {
+  align-items: end;
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.compare-head .compare-col {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.compare-row .k {
+  color: var(--muted);
+}
+
+.compare-col {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.compare-sentence {
+  margin: 12px 0 0;
+  line-height: 1.45;
+}
+
+.compare-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: #ecfbee;
+  color: #0f4d25;
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+}
+
+.compare-note svg {
+  color: var(--green);
+  flex: none;
+}
+
+.compare-note p {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.full-btn {
+  width: 100%;
+  height: 56px;
+  border-radius: var(--radius);
+  font-size: 1.06rem;
+  box-shadow: 0 8px 20px rgba(0, 107, 221, 0.22);
+}
+
+.center-hint {
+  text-align: center;
+}

@@ -75,12 +75,12 @@ export function dismissInstall(): void {
   notify();
 }
 
-/** Events allowlist only gains these names in migration 0006; until then the insert is refused and skipped quietly. */
+/** Install prompt events (names allowed since migration 0006; the insert is best-effort). */
 export async function logInstallEvent(name: 'install_prompt_shown' | 'install_accepted'): Promise<void> {
   try {
     const { supabase } = await import('./supabase');
     if (!supabase) return;
-    await supabase.from('events').insert({ name, source: 'pwa' });
+    await supabase.from('events').insert({ name, source: 'native' });
   } catch {
     // quietly
   }

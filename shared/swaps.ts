@@ -29,6 +29,34 @@ export function swapsAllowed(original: VerdictStatus[]): boolean {
   return original.every((s) => s !== 'cant_verify' && s !== 'mismatch');
 }
 
+export interface NutrientNumbers {
+  salt?: number | null;
+  sugars?: number | null;
+  fat?: number | null;
+  saturates?: number | null;
+}
+
+const BAND_RANK: Record<string, number> = { green: 0, amber: 1, red: 2 };
+
+/**
+ * One-line delta for the deciding nutrient: the strictest-banded nutrient on
+ * the original scan (red before amber before green) that the swap lowers,
+ * e.g. "-63% salt". Null when no nutrient is lowered.
+ */
+export function swapDeltaText(
+  readings: { nutrient: string; value: number; band: string }[],
+  candidate: NutrientNumbers,
+): string | null {
+  const ordered = [...readings].sort((a, b) => (BAND_RANK[b.band] ?? 0) - (BAND_RANK[a.band] ?? 0));
+  for (const r of ordered) {
+    const cand = candidate[r.nutrient as keyof NutrientNumbers];
+    if (typeof cand !== 'number' || !Number.isFinite(cand) || r.value <= 0) continue;
+    const pct = Math.round(((cand - r.value) / r.value) * 100);
+    if (pct < 0) return `${pct}% ${r.nutrient}`;
+  }
+  return null;
+}
+
 /**
  * Qualify, then rank. Rank is the candidate's strictest household status
  * (higher is better), then how many profiles it improves; equal ranks keep
