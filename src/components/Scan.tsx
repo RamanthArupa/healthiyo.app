@@ -12,10 +12,8 @@ import { api } from '../lib/supabase';
 import { readRawCodeFromImage } from '../lib/barcode';
 import { nextCamera, pickCamera, type CameraInfo } from '../lib/camera';
 import { shrinkImage } from '../lib/image';
-import DemoMenuCard from './DemoMenuCard';
 import BackButton from './BackButton';
 import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
-import { demoVisibleNow, hideDemoForSession, markDemoDone } from '../lib/demo';
 import { type SwapItem } from '../lib/swaps';
 import type { ShareInput } from '../../shared/share';
 import ShareSheet from './ShareSheet';
@@ -107,30 +105,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const [labelBarcode, setLabelBarcode] = useState<string | null>(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [fallback, setFallback] = useState<FallbackState | null>(null);
-  const [demoShown, setDemoShown] = useState(() => demoVisibleNow());
-  const [demoCollapsing, setDemoCollapsing] = useState(false);
   const noFindTimerRef = useRef<number | null>(null);
 
-  /** Hides the Try demo card for the session (or for good when done = true), with a 180 ms collapse. */
-  const hideDemo = useCallback((done = false) => {
-    if (done) markDemoDone();
-    else hideDemoForSession();
-    setDemoCollapsing((collapsing) => {
-      if (collapsing) return collapsing;
-      window.setTimeout(() => {
-        setDemoShown(false);
-        setDemoCollapsing(false);
-      }, 180);
-      return true;
-    });
-  }, []);
-
-  // Other screens hide the demo card (tab switch, profile pill) via a window event.
-  useEffect(() => {
-    const onHide = () => hideDemo(false);
-    window.addEventListener('healthiyo:demo-hide', onHide);
-    return () => window.removeEventListener('healthiyo:demo-hide', onHide);
-  }, [hideDemo]);
 
   const openLabel = (barcode: string | null = null) => {
     setLabelBarcode(barcode);
@@ -262,7 +238,6 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         onCredits(body.gate.balance);
         if (body.gate.unlocked && body.household) {
           window.dispatchEvent(new CustomEvent('healthiyo:verdict'));
-          hideDemo(true);
           const statuses = body.household.cards.map((c) => c.verdict.status);
           if (fallbackAfterVerdict(statuses)) {
             setFallback({
@@ -280,7 +255,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onCredits, hideDemo],
+    [onCredits],
   );
 
   // Barcode from a shared /p link (?scan=): scan it once when the screen opens.
@@ -677,7 +652,6 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             className="scan-primary"
             onClick={() => {
               unlockSpeech();
-              hideDemo();
               if (profiles.length === 0) {
                 onNoProfiles?.();
                 return;
@@ -726,8 +700,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   unlockSpeech();
-                  hideDemo();
-                  void lookup(typed);
+                      void lookup(typed);
                 }
               }}
             />
@@ -736,8 +709,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               className="scan-check"
               onClick={() => {
                 unlockSpeech();
-                hideDemo();
-                void lookup(typed);
+                  void lookup(typed);
               }}
               disabled={busy}
             >
@@ -750,7 +722,6 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             className="scan-secondary scan-read-label"
             onClick={() => {
               unlockSpeech();
-              hideDemo();
               openLabel(null);
             }}
             disabled={busy}
@@ -765,16 +736,6 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         </div>
       )}
 
-      {!result && !cameraOn && !busy && demoShown && (
-        <div className={`demo-wrap${demoCollapsing ? ' demo-hiding' : ''}`}>
-          <DemoMenuCard
-            onOpen={() => {
-              hideDemo(true);
-              onOpenMenu?.('demomenu01');
-            }}
-          />
-        </div>
-      )}
 
       {busy && <Sparkle size={72} label="Looking up…" />}
       {error && (

@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import { listNotifyMe, setNotifyMe } from '../lib/events';
 import { useBackLayer } from '../lib/useBackLayer';
 import PageHeader from './ui/PageHeader';
 
 interface Props {
   onClose: () => void;
+  /** Opens the demo event menu in-app (the same route the scanner uses). */
+  onOpenMenu?: (slug: string) => void;
 }
 
-/** Future rule packs, in launch order. Ids match the events allowlist (supabase/migrations/0003_events.sql). */
+const DEMO_SLUG = 'demomenu01';
+
+/** Future rule packs, in launch order. Ids match the events allowlist (0003 + 0011). */
 const PACKS: { id: string; title: string; detail: string; next?: boolean }[] = [
   { id: 'gut-comfort', title: 'Gut comfort', detail: 'Flags ingredients commonly linked to bloating and gas.', next: true },
   { id: 'ibs-low-fodmap', title: 'IBS low-FODMAP mode', detail: 'A low-FODMAP filter for IBS profiles.' },
@@ -20,16 +25,21 @@ const PACKS: { id: string; title: string; detail: string; next?: boolean }[] = [
   { id: 'calorie-logging', title: 'Calorie logging', detail: 'Log what you ate and see your daily total.' },
 ];
 
-export default function ComingSoon({ onClose }: Props) {
+export default function ComingSoon({ onClose, onOpenMenu }: Props) {
   const [notified, setNotified] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
+  const [qr, setQr] = useState('');
   const close = useBackLayer({ id: 'coming-soon', kind: 'screen', active: true, onClose });
+  const demoUrl = `${window.location.origin}/m/${DEMO_SLUG}`;
 
   useEffect(() => {
     listNotifyMe()
       .then((sources) => setNotified(new Set(sources)))
       .catch(() => {});
-  }, []);
+    QRCode.toDataURL(demoUrl, { margin: 1, width: 240 })
+      .then(setQr)
+      .catch(() => {});
+  }, [demoUrl]);
 
   const toggle = async (id: string) => {
     const on = !notified.has(id);
@@ -50,6 +60,51 @@ export default function ComingSoon({ onClose }: Props) {
   return (
     <div className="sheet">
       <PageHeader title="Coming soon" onBack={close} />
+
+      {/* Event and restaurant menus: the permanent demo. Always visible. */}
+      <div className="card demo-menu-card">
+        <div className="section-head">
+          <h3>Event and restaurant menus</h3>
+          <span className="pill">Preview</span>
+        </div>
+        <p className="hint">
+          Scan the QR code on a restaurant or event menu and see which dishes suit each person in your family.
+          Made-without labels come from the kitchen; always tell staff about severe allergies.
+        </p>
+        <div className="demo-menu-row">
+          {qr && <img src={qr} alt="QR code for the demo menu" width={96} height={96} />}
+          <div className="demo-menu-actions">
+            <a
+              className="scan-primary demo-open"
+              href={demoUrl}
+              onClick={(e) => {
+                if (onOpenMenu) {
+                  e.preventDefault();
+                  onOpenMenu(DEMO_SLUG);
+                }
+              }}
+            >
+              Try the demo menu
+            </a>
+            <span className="hint">Sample data</span>
+          </div>
+        </div>
+        <div className="settings-row settings-row-static coming-switch-row">
+          <span className="settings-row-text">
+            <span className="settings-row-title">Notify me</span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={notified.has('event-menus')}
+            aria-label="Notify me about event and restaurant menus"
+            className={`switch${notified.has('event-menus') ? ' on' : ''}`}
+            onClick={() => void toggle('event-menus')}
+          >
+            <span className="switch-knob" />
+          </button>
+        </div>
+      </div>
 
       <div className="card">
         <h2>Coming soon</h2>

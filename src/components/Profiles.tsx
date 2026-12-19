@@ -6,7 +6,7 @@ import {
   DIET_LABELS,
   SEX_LABELS,
 } from '../../shared/profile';
-import { addDemoProfiles, deleteProfile, type ProfileRow } from '../lib/profiles';
+import { deleteProfile, type ProfileRow } from '../lib/profiles';
 import type { ReactionRecord } from '../../shared/reactions';
 import { useBackLayer } from '../lib/useBackLayer';
 import { showToast } from '../lib/toast';
@@ -30,21 +30,12 @@ interface Props {
 
 /** Compact profile cards. Tap a card to edit; ⋯ has Edit and Delete profile. */
 export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged, onLogHomemade, onVoiceSetup, onDeleted, services, highlightId }: Props) {
-  const [error, setError] = useState('');
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [confirmFor, setConfirmFor] = useState<ProfileRow | null>(null);
 
   const closeConfirm = () => setConfirmFor(null);
   useBackLayer({ id: 'delete-profile', kind: 'dialog', active: confirmFor !== null, onClose: closeConfirm });
 
-  const seedDemo = async () => {
-    try {
-      await addDemoProfiles();
-      onChanged();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
 
   return (
     <section>
@@ -73,23 +64,17 @@ export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged
         </button>
       </div>
 
-      {error && <p className="error" role="alert">{error}</p>}
-
       {profiles.length === 0 && (
         <div className="card">
-          <p>Each profile gets its own verdict on every scan.</p>
+          <p>Add each person in your family. Everyone gets their own verdict on every scan.</p>
           <div className="inline-row">
             <button type="button" onClick={onAdd}>
               Add a person
             </button>
-            <button type="button" className="secondary" onClick={() => void seedDemo()}>
-              Load demo profiles
+            <button type="button" className="secondary" onClick={onVoiceSetup}>
+              Set up by voice
             </button>
           </div>
-          <p className="hint">Demo profiles are synthetic: Me (high blood pressure), Dad (diabetes), Son (age 4–6, eczema, milk trigger suspected).</p>
-          <p className="hint">
-            <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a>
-          </p>
         </div>
       )}
 

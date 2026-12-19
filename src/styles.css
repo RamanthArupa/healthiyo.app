@@ -2772,22 +2772,6 @@ textarea {
   height: 48px;
 }
 
-.demo-wrap {
-  max-height: 400px;
-  overflow: hidden;
-  transition: opacity 180ms var(--ease), max-height 180ms var(--ease);
-}
-
-.demo-wrap.demo-hiding {
-  opacity: 0;
-  max-height: 0;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .demo-wrap {
-    transition: none;
-  }
-}
 
 .discard-backdrop {
   align-items: center;
@@ -4307,4 +4291,33 @@ button,
       opacity: 1;
     }
   }
+}
+
+/* Coming soon row on the Scan home + demo-menu card actions */
+.demo-menu-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  flex: 1;
+}
+
+.scan-comingsoon-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px auto 4px;
+  padding: 8px 16px;
+  min-height: 40px;
+  background: var(--card);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scan-comingsoon-row svg {
+  color: var(--spark);
 }

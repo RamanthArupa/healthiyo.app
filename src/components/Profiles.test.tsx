@@ -60,3 +60,21 @@ test('Delete profile: deleteProfile is called once with the right id and the lis
   await waitFor(() => assert.equal(screen.queryByText('Me'), null));
   assert.ok(screen.getByText('Dad'));
 });
+
+test('a new guest with no profiles sees no demo button, only Add a person and Set up by voice', () => {
+  render(
+    <Profiles
+      profiles={[]}
+      reactions={[]}
+      onAdd={() => {}}
+      onEdit={() => {}}
+      onChanged={() => {}}
+      onLogHomemade={() => {}}
+      onVoiceSetup={() => {}}
+    />,
+  );
+  assert.ok(screen.getByText(/Add each person in your family/));
+  assert.ok(screen.getByRole('button', { name: 'Add a person' }));
+  assert.ok(screen.getByRole('button', { name: 'Set up by voice' }));
+  assert.equal(screen.queryByText(/demo/i), null);
+});

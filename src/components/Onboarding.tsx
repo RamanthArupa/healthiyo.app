@@ -27,7 +27,7 @@ import {
   type ProfileData,
 } from '../../shared/profile';
 import { api } from '../lib/supabase';
-import { addDemoProfiles, claimSelf, createProfile, updateProfile, type ProfileRow } from '../lib/profiles';
+import { claimSelf, createProfile, updateProfile, type ProfileRow } from '../lib/profiles';
 import DeleteProfileDialog from './DeleteProfileDialog';
 import Sheet from './Sheet';
 
@@ -303,15 +303,6 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
     }
   };
 
-  const loadDemo = async () => {
-    setError('');
-    try {
-      await addDemoProfiles();
-      onSaved({ label: 'Demo family' });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  };
 
   const chip = (selected: boolean, text: string, onClick: () => void, key?: string) => (
     <button
@@ -396,11 +387,6 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
                 <span className="switch-knob" />
               </button>
             </div>
-            {!initial && (
-              <button type="button" className="link-btn" onClick={() => void loadDemo()}>
-                Load demo family
-              </button>
-            )}
           </>
         )}
 

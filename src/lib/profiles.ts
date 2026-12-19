@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { DEMO_PROFILES, emptyProfileData, normalizeProfileData, type ProfileData } from '../../shared/profile';
+import { emptyProfileData, normalizeProfileData, type ProfileData } from '../../shared/profile';
 
 export interface ProfileRow {
   id: string;
@@ -41,11 +41,6 @@ export async function deleteProfile(id: string): Promise<void> {
   if (error) throw error;
 }
 
-export async function addDemoProfiles(): Promise<void> {
-  const rows = DEMO_PROFILES.map((p) => ({ label: p.label, data: p.data }));
-  const { error } = await client().from('profiles').insert(rows);
-  if (error) throw error;
-}
 
 /** Minimal client shape used by claimSelf (injected in tests). */
 export interface SelfClient {

@@ -22,7 +22,6 @@ import { recordAuthError } from './lib/authLog';
 import { showToast } from './lib/toast';
 import { isSpeaking } from './lib/speech';
 import { useBackLayer } from './lib/useBackLayer';
-import { hideDemoForSession } from './lib/demo';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
 import InstallPrompt from './components/InstallPrompt';
 import Sparkle from './components/Sparkle';
@@ -227,14 +226,8 @@ export default function App() {
     onClose: () => setTab('scan'),
   });
 
-  const hideDemoEverywhere = () => {
-    hideDemoForSession();
-    window.dispatchEvent(new Event('healthiyo:demo-hide'));
-  };
-
   const switchTab = (next: Tab) => {
     if (next === tab) return;
-    hideDemoEverywhere();
     setVisited((v) => (v.has(next) ? v : new Set(v).add(next)));
     if (tab !== 'scan' && next === 'scan') {
       closeTabLayer();
@@ -338,7 +331,15 @@ export default function App() {
   }
 
   if (showComingSoon) {
-    return <ComingSoon onClose={() => setShowComingSoon(false)} />;
+    return (
+      <ComingSoon
+        onClose={() => setShowComingSoon(false)}
+        onOpenMenu={(slug) => {
+          setShowComingSoon(false);
+          setMenuSlug(slug);
+        }}
+      />
+    );
   }
 
   if (showMenus) {
@@ -444,10 +445,7 @@ export default function App() {
             <select
               value={selectedId}
               aria-label={`Viewing for ${viewingLabel}`}
-              onChange={(e) => {
-                hideDemoEverywhere();
-                setSelectedId(e.target.value);
-              }}
+              onChange={(e) => setSelectedId(e.target.value)}
             >
               <option value="everyone">Everyone</option>
               {profiles.map((p) => (
@@ -611,9 +609,18 @@ export default function App() {
         )}
 
         {tab === 'scan' && (
-          <footer className="attribution">
-            Product data from Open Food Facts and Open Beauty Facts (ODbL). Not medical advice.
-          </footer>
+          <>
+            <footer className="attribution">
+              Product data from Open Food Facts and Open Beauty Facts (ODbL). Not medical advice.
+            </footer>
+            <button type="button" className="scan-comingsoon-row" onClick={() => setShowComingSoon(true)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" />
+                <path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z" />
+              </svg>
+              Coming soon
+            </button>
+          </>
         )}
       </main>
 
