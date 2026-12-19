@@ -66,7 +66,7 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
     try {
       const res = await callLabelRead(images, /^\d{8,14}$/.test(code) ? code : null);
       setResult(res);
-      onCredits(res.gate.balance);
+      if (res.gate) onCredits(res.gate.balance);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -161,16 +161,22 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
 
       {result && 'locked' in result && (
         <>
-          <h2>{result.name}</h2>
+          <h2>{result.name ?? 'Label photo'}</h2>
           <div className="verdict-box locked-box">
-            <p className="verdict-reason">Buy a scan pack to see the verdict for this product.</p>
-            <p className="hint">Red results are always shown free — this one is not red.</p>
+            <p className="verdict-reason">
+              {result.reason === 'no_credits'
+                ? 'A label photo needs at least 1 credit. Buy a scan pack to read labels.'
+                : 'Buy a scan pack to see the verdict for this product.'}
+            </p>
+            {result.reason !== 'no_credits' && (
+              <p className="hint">Red results are always shown free — this one is not red.</p>
+            )}
             <div className="inline-row">
               <button type="button" onClick={onBuyCredits}>
                 Buy a pack
               </button>
             </div>
-            <p className="hint">{result.gate.balance} credits left</p>
+            {result.gate && <p className="hint">{result.gate.balance} credits left</p>}
           </div>
           <div className="nav-row">
             <button type="button" className="secondary" onClick={() => setResult(null)}>

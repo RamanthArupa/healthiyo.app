@@ -31,6 +31,15 @@ export function scanRef(key: string, date: Date = new Date()): string {
   return `scan:${cleaned}:${hour}`;
 }
 
+/**
+ * Label names come from a model read and vary slightly between photos
+ * (case, punctuation, spacing). Keep letters and digits only so a slightly
+ * different reading of the same product is not charged twice.
+ */
+export function labelNameKey(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 80);
+}
+
 export interface ScanGateResult {
   status: 'already_paid' | 'paid' | 'insufficient';
   balance: number;

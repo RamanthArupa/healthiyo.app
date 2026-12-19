@@ -46,6 +46,19 @@ export async function creditsBalanceFor(ownerId: string): Promise<number> {
   return Number(data ?? 0);
 }
 
+/** True when the owner already has a scan charge for this exact ref (same product, same hour). */
+export async function refAlreadyPaid(ownerId: string, ref: string): Promise<boolean> {
+  if (!admin) throw new Error('Server database is not configured');
+  const { count, error } = await admin
+    .from('credit_ledger')
+    .select('ref', { count: 'exact', head: true })
+    .eq('owner_id', ownerId)
+    .eq('ref', ref)
+    .eq('reason', 'scan');
+  if (error) throw error;
+  return Number(count ?? 0) > 0;
+}
+
 export async function gateFor(ownerId: string, ref: string, anyRed: boolean): Promise<GateDecision> {
   if (!admin) throw new Error('Server database is not configured');
   const { data, error } = await admin.rpc('scan_gate', { p_owner: ownerId, p_ref: ref });

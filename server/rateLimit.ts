@@ -9,12 +9,27 @@ export const limiters = {
   onboarding: new RateLimiter(20, 60_000), // 20 onboarding calls a minute
   checkout: new RateLimiter(10, 60_000), // 10 checkout orders a minute
   menuCreate: new RateLimiter(10, 86_400_000), // 10 menu creates a day (the DB count enforces the real limit)
+  labelIP: new RateLimiter(30, 3_600_000), // 30 label reads an hour per IP
 };
 
 /** Per-user rate limit middleware. Must run after requireUser. */
 export function rateLimit(...checks: RateLimiter[]): RequestHandler {
   return (_req, res, next) => {
     const key = String(res.locals.userId ?? 'anonymous');
+    for (const limiter of checks) {
+      if (!limiter.consume(key)) {
+        res.status(429).json({ error: 'Too many requests, try again shortly' });
+        return;
+      }
+    }
+    next();
+  };
+}
+
+/** Per-IP rate limit middleware, for endpoints where per-user limits are not enough (shared devices, bots). Requires trust proxy so req.ip is the client. */
+export function rateLimitIP(...checks: RateLimiter[]): RequestHandler {
+  return (req, res, next) => {
+    const key = `ip:${req.ip ?? 'unknown'}`;
     for (const limiter of checks) {
       if (!limiter.consume(key)) {
         res.status(429).json({ error: 'Too many requests, try again shortly' });

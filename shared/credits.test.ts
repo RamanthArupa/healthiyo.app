@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PACKS, SIGNUP_CREDITS, MONTHLY_CREDITS, decideScanGate, packById, scanRef } from './credits';
+import { PACKS, SIGNUP_CREDITS, MONTHLY_CREDITS, decideScanGate, labelNameKey, packById, scanRef } from './credits';
 import { RateLimiter } from './rateLimit';
 
 test('free credits and packs match the brief', () => {
@@ -26,6 +26,16 @@ test('scan ref uses the UTC hour', () => {
   assert.equal(scanRef('12345678', new Date('2026-12-17T21:01:00Z')), scanRef('12345678', new Date('2026-12-17T21:59:59Z')));
   // next hour -> new ref
   assert.notEqual(scanRef('12345678', new Date('2026-12-17T21:59:59Z')), scanRef('12345678', new Date('2026-12-17T22:00:00Z')));
+});
+
+test('label name key keeps letters and digits only, lowercased', () => {
+  assert.equal(labelNameKey('Oat Drink - Original!'), 'oatdrinkoriginal');
+  assert.equal(labelNameKey('Chips au sel & poivre 200 g'), 'chipsauselpoivre200g');
+});
+
+test('a slightly different model reading of the same name gives the same key', () => {
+  assert.equal(labelNameKey('Coca-Cola Original'), labelNameKey('coca cola  original.'));
+  assert.equal(labelNameKey('Gout Bacon · Tuc'), labelNameKey('gout bacon tuc'));
 });
 
 test('gate: already paid and paid unlock the full result', () => {

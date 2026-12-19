@@ -43,13 +43,15 @@ export interface LabelResponse {
   household: HouseholdView<FoodVerdict> | null;
 }
 
-/** Response when the credit gate locks the result. */
+/** Response when the credit gate locks the result. Fields before the read are absent on the pre-model 402. */
 export interface LabelLockedResponse {
-  scanId: string;
-  escalated: boolean;
   locked: true;
-  name: string;
-  gate: GateInfo;
+  /** Set when the label was rejected before reading: a label photo needs at least 1 credit. */
+  reason?: 'no_credits';
+  scanId?: string;
+  escalated?: boolean;
+  name?: string;
+  gate?: GateInfo;
 }
 
 export type LabelApiResponse = LabelResponse | LabelLockedResponse;
@@ -64,6 +66,9 @@ export async function callLabelRead(
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
+    if (res.status === 402 && (body as { locked?: boolean }).locked) {
+      return { locked: true, reason: 'no_credits' } as LabelLockedResponse;
+    }
     throw new Error(body.error ?? `Label read failed (${res.status})`);
   }
   return (await res.json()) as LabelApiResponse;

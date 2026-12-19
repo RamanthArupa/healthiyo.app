@@ -11,7 +11,7 @@ import { scanBarcode, creditsBalance } from './scan';
 import { swapsForBarcode } from './swaps';
 import { createOrder, verifyPayment, razorpayWebhook } from './payments';
 import { listMenus, createMenu, addDish, publishMenu, deleteMenu, publicMenu, unlockMenu } from './menus';
-import { limiters, rateLimit } from './rateLimit';
+import { limiters, rateLimit, rateLimitIP } from './rateLimit';
 import { admin } from './supabaseAdmin';
 import { isMenuExpired } from '../shared/menuCheck';
 
@@ -50,6 +50,8 @@ export const requireUser: RequestHandler = async (req, res, next) => {
 };
 
 const app = express();
+// Render sits behind one proxy; trust its X-Forwarded-For so req.ip is the real client.
+app.set('trust proxy', 1);
 // The Razorpay webhook checks the HMAC over the raw body, so it must be registered before express.json().
 app.post('/api/webhooks/razorpay', express.raw({ type: '*/*' }), razorpayWebhook);
 app.use(express.json({ limit: '12mb' }));
@@ -68,7 +70,7 @@ app.get('/api/swaps/:barcode', requireUser, rateLimit(limiters.lookup), swapsFor
 
 app.get('/api/credits', requireUser, creditsBalance);
 
-app.post('/api/label/read', requireUser, rateLimit(limiters.labelMinute, limiters.labelDay), labelRead);
+app.post('/api/label/read', requireUser, rateLimit(limiters.labelMinute, limiters.labelDay), rateLimitIP(limiters.labelIP), labelRead);
 
 app.post('/api/checkout/order', requireUser, rateLimit(limiters.checkout), createOrder);
 

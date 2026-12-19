@@ -14,8 +14,8 @@ import { lookupProduct } from './product';
 import { recordModelCall, usageNumbers, type ModelCallKind } from './modelCalls';
 import { evaluateFood } from '../shared/foodVerdict';
 import { buildHousehold } from '../shared/household';
-import { scanRef } from '../shared/credits';
-import { creditsBalanceFor, gateFor, loadProfiles, saveScans } from './scan';
+import { scanRef, labelNameKey } from '../shared/credits';
+import { creditsBalanceFor, gateFor, loadProfiles, refAlreadyPaid, saveScans } from './scan';
 
 const baseURL = process.env.LLM_BASE_URL;
 const apiKey = process.env.LLM_API_KEY;
@@ -185,6 +185,21 @@ export const labelRead: RequestHandler = async (req, res) => {
   const barcode = typeof req.body?.barcode === 'string' && /^\d{8,14}$/.test(req.body.barcode) ? req.body.barcode : null;
   const scanId = crypto.randomUUID();
 
+  // A label photo cannot be known to be red before reading it, so it needs at least
+  // 1 credit (barcode scans keep the red-is-free rule). Reject before any model call.
+  try {
+    const balance = await creditsBalanceFor(ownerId);
+    const preRef = barcode ? scanRef(barcode) : null;
+    if (balance < 1 && !(preRef && (await refAlreadyPaid(ownerId, preRef)))) {
+      res.status(402).json({ locked: true, reason: 'no_credits' });
+      return;
+    }
+  } catch (err) {
+    console.error('Label credit precheck failed', err);
+    res.status(503).json({ error: 'Credits are not available' });
+    return;
+  }
+
   // First pass on MODEL_LABEL.
   const initial = await Promise.all(images.map((img) => readLabelImage(img, MODEL_LABEL, 'label')));
 
@@ -241,7 +256,7 @@ export const labelRead: RequestHandler = async (req, res) => {
         return evaluateFood(label.food, profiles.find((x) => x.id === p.id)!.data);
       });
       const anyRed = household?.cards.some((c) => c.verdict.status === 'red') ?? false;
-      gate = await gateFor(ownerId, scanRef(barcode ?? label.food.name), anyRed);
+      gate = await gateFor(ownerId, scanRef(barcode ?? labelNameKey(label.food.name)), anyRed);
       if (gate.unlocked && household) {
         await saveScans(
           ownerId,
