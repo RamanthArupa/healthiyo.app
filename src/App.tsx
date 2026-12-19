@@ -83,7 +83,7 @@ export default function App() {
       try {
         const current = await ensureUser();
         setUser(current);
-        setStatus(`Guest user ready: ${current.id}`);
+        setStatus('Guest user ready');
         await Promise.all([loadProfiles(), loadReactions(), loadCredits()]);
         setReady(true);
       } catch (err) {
@@ -227,6 +227,11 @@ export default function App() {
             user={user}
             credits={credits}
             onCreditsChanged={() => void loadCredits()}
+            onAccountSwitched={() => {
+              void loadProfiles();
+              void loadReactions();
+              void loadCredits();
+            }}
             onShowRouting={() => setShowRouting(true)}
             onShowComingSoon={() => setShowComingSoon(true)}
             onShowMenus={() => setShowMenus(true)}
