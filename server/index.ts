@@ -8,6 +8,7 @@ import { onboardingFollowUps } from './onboarding';
 import { productLookup, lookupProduct } from './product';
 import { publicProduct, publicEvent, buildPublicProduct } from './public';
 import { labelRead } from './label';
+import { voiceTranscribe, voiceParse } from './voice';
 import { scanBarcode, creditsBalance } from './scan';
 import { swapsForBarcode, markSwapTaken } from './swaps';
 import { deleteAccount, exportAccount, deleteScan, deleteReaction, clearHistory } from './account';
@@ -82,6 +83,10 @@ app.delete('/api/reactions/:id', requireUser, rateLimit(limiters.lookup), delete
 app.delete('/api/history', requireUser, rateLimit(limiters.lookup), clearHistory);
 
 app.post('/api/label/read', requireUser, rateLimit(limiters.labelMinute, limiters.labelDay), rateLimitIP(limiters.labelIP), labelRead);
+
+// Voice setup: Whisper translation (audio never stored) and spoken-answer mapping.
+app.post('/api/voice/transcribe', requireUser, rateLimit(limiters.voiceMinute, limiters.voiceDay), voiceTranscribe);
+app.post('/api/voice/parse', requireUser, rateLimit(limiters.voiceMinute, limiters.voiceDay), voiceParse);
 
 app.post('/api/checkout/order', requireUser, rateLimit(limiters.checkout), createOrder);
 

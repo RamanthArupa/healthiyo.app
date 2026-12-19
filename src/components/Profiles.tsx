@@ -22,9 +22,10 @@ interface Props {
   onEdit: (profile: ProfileRow) => void;
   onChanged: () => void;
   onLogHomemade: (profileId: string) => void;
+  onVoiceSetup: () => void;
 }
 
-export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged, onLogHomemade }: Props) {
+export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged, onLogHomemade, onVoiceSetup }: Props) {
   const [error, setError] = useState('');
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
 
@@ -65,9 +66,14 @@ export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged
     <section>
       <div className="section-head">
         <h2>Profiles</h2>
-        <button type="button" onClick={onAdd}>
-          Add a profile
-        </button>
+        <div className="inline-row profiles-head-actions">
+          <button type="button" className="secondary" onClick={onVoiceSetup}>
+            Set up by voice
+          </button>
+          <button type="button" onClick={onAdd}>
+            Add a profile
+          </button>
+        </div>
       </div>
 
       {error && <p className="error" role="alert">{error}</p>}

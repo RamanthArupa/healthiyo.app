@@ -103,7 +103,7 @@ The demo menu (`0008_demo_menu_seed.sql`) is clearly synthetic: provider "Demo K
 
 ### Supabase
 
-1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`, then `supabase/migrations/0003_events.sql`, then `supabase/migrations/0004_event_menus.sql`, then `supabase/migrations/0005_scans_server_only.sql`, then `supabase/migrations/0006_caches_and_events.sql`, then `supabase/migrations/0007_menu_providers.sql`, then `supabase/migrations/0008_demo_menu_seed.sql` (a synthetic demo menu at `/m/demomenu01`, free to unlock).
+1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`, then `supabase/migrations/0003_events.sql`, then `supabase/migrations/0004_event_menus.sql`, then `supabase/migrations/0005_scans_server_only.sql`, then `supabase/migrations/0006_caches_and_events.sql`, then `supabase/migrations/0007_menu_providers.sql`, then `supabase/migrations/0008_demo_menu_seed.sql` (a synthetic demo menu at `/m/demomenu01`, free to unlock), then `supabase/migrations/0009_model_calls_asr.sql` (voice setup ASR logging).
 2. Under Authentication, enable anonymous sign-ins, Email (for the save-account magic link), Google, and manual linking (so a guest can save the same account). Turn on Supabase CAPTCHA (Turnstile) for anonymous sign-ups.
 3. Copy the project URL and publishable key into the env file. The secret key is server-only.
 
@@ -113,6 +113,7 @@ Copy `.env.example` to `.env` and fill in:
 
 - Supabase: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`
 - Models: `LLM_BASE_URL`, `LLM_API_KEY`, `MODEL_LABEL`, `MODEL_LABEL_ESCALATE`, `MODEL_ONBOARDING`
+- Voice setup (Fireworks Whisper translation, uses `LLM_API_KEY`): `ASR_BASE_URL` (default `https://audio-prod.us-virginia-1.direct.fireworks.ai`), `ASR_MODEL` (default `whisper-v3`)
 - Payments: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `PAY_CURRENCY`
 - Other: `OFF_USER_AGENT`, `SPONSORED_ENABLED` (off — sponsored swap placements), `SPONSORED_BARCODES` (comma-separated barcodes tagged Sponsored and moved ahead of equal-rank swaps when enabled; never affects qualification)
 - Browser: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`

@@ -1,6 +1,6 @@
 import { admin } from './supabaseAdmin';
 
-export type ModelCallKind = 'label' | 'label_escalate' | 'onboarding';
+export type ModelCallKind = 'label' | 'label_escalate' | 'onboarding' | 'asr';
 
 export interface ModelCallRecord {
   ownerId: string;

@@ -16,6 +16,7 @@ import EventMenus from './components/EventMenus';
 import PublicMenu from './components/PublicMenu';
 import PublicProduct from './components/PublicProduct';
 import Legal from './components/Legal';
+import VoiceSetup from './components/voice/VoiceSetup';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
 import InstallPrompt from './components/InstallPrompt';
 import Sparkle from './components/Sparkle';
@@ -45,6 +46,7 @@ export default function App() {
   const [reactions, setReactions] = useState<ReactionRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string>('everyone');
   const [editing, setEditing] = useState<ProfileRow | 'new' | null>(null);
+  const [showVoice, setShowVoice] = useState(false);
   const [onboardKey, setOnboardKey] = useState(0);
   const [reactionDraft, setReactionDraft] = useState<ReactionDraft | null>(null);
   const [showRouting, setShowRouting] = useState(false);
@@ -185,6 +187,23 @@ export default function App() {
     );
   }
 
+  if (showVoice) {
+    return (
+      <VoiceSetup
+        onDone={() => {
+          setShowVoice(false);
+          void loadProfiles();
+        }}
+        onCancel={() => setShowVoice(false)}
+        onSwitchToTap={() => {
+          setShowVoice(false);
+          setOnboardKey((k) => k + 1);
+          setEditing('new');
+        }}
+      />
+    );
+  }
+
   if (editing) {
     return (
       <Onboarding
@@ -299,6 +318,7 @@ export default function App() {
             onLogHomemade={(profileId) =>
               setReactionDraft({ profileId, foodName: '', source: 'homemade' })
             }
+            onVoiceSetup={() => setShowVoice(true)}
           />
         )}
         {ready && tab === 'scan' && (

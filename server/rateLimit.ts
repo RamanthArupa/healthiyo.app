@@ -16,6 +16,8 @@ export const limiters = {
   publicEvent: new RateLimiter(30, 60_000), // 30 public event pings a minute per IP
   providerRead: new RateLimiter(60, 60_000), // 60 provider reads a minute per user
   providerWrite: new RateLimiter(20, 60_000), // 20 provider writes a minute per user
+  voiceMinute: new RateLimiter(30, 60_000), // 30 voice calls a minute per user
+  voiceDay: new RateLimiter(300, 86_400_000), // 300 voice calls a day per user
 };
 
 /** Per-user rate limit middleware. Must run after requireUser. */

@@ -25,6 +25,10 @@ services:
         value: auto
       - key: MODEL_ONBOARDING
         value: auto
+      - key: ASR_BASE_URL
+        value: https://audio-prod.us-virginia-1.direct.fireworks.ai
+      - key: ASR_MODEL
+        value: whisper-v3
       - key: RAZORPAY_KEY_ID
         sync: false
       - key: RAZORPAY_KEY_SECRET
