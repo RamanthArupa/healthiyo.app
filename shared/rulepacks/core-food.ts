@@ -157,7 +157,18 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Most terms match at the start of a word (so "wheat" finds "wheat flour").
+ * Whole-word terms never match inside a longer word: "butter" in "butternut",
+ * "ham" in "hamamelis". "malt" counts as a whole word or "malted" (which also
+ * covers "malt extract", "malt vinegar", "barley malt") but never inside
+ * "maltodextrin", "maltitol" or "maltose".
+ */
+const WHOLE_WORD_TERMS = new Set(['butter', 'ham']);
+
 function termRegex(term: string): RegExp {
+  if (WHOLE_WORD_TERMS.has(term)) return new RegExp(`\\b${escapeRegExp(term)}\\b`);
+  if (term === 'malt') return /\bmalt(?:ed)?\b/;
   return new RegExp(`\\b${escapeRegExp(term)}`);
 }
 
@@ -207,6 +218,11 @@ const MILK_FALSE_FRIENDS = [
   'coconut milk',
   'cocoa butter',
   'peanut butter',
+  'nut butter',
+  'shea butter',
+  'almond butter',
+  'cashew butter',
+  'apple butter',
   'almond milk',
   'oat milk',
   'soy milk',

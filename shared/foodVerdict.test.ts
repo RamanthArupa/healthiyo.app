@@ -172,6 +172,59 @@ test('milk ignores coconut milk, cocoa butter, peanut butter, plant milks and cr
   assert.equal(evaluateFood(product({ ingredients: 'milkfat, sugar', allergenPanel: null }), p).status, 'red');
 });
 
+test('milk butter: no match inside butternut or after shea/cocoa/nut/peanut/almond/cashew/apple', () => {
+  const p = profile({ allergies: ['milk'] });
+  for (const ing of [
+    'butternut squash, water',
+    'shea butter, sugar',
+    'cocoa butter, sugar',
+    'nut butter, salt',
+    'peanut butter, salt',
+    'almond butter, salt',
+    'cashew butter, salt',
+    'apple butter, sugar',
+  ]) {
+    const v = evaluateFood(product({ ingredients: ing, allergenPanel: null }), p);
+    assert.notEqual(v.status, 'red', ing);
+  }
+  // Real butter is still a whole-word match and goes red.
+  for (const ing of ['butter, sugar', 'unsalted butter, water']) {
+    assert.equal(evaluateFood(product({ ingredients: ing, allergenPanel: null }), p).status, 'red', ing);
+  }
+});
+
+test('gluten malt: whole word or malted only, never inside maltodextrin, maltitol or maltose', () => {
+  const p = profile({ allergies: ['gluten'] });
+  for (const ing of ['maltodextrin, sugar', 'maltitol, sugar', 'maltose, sugar']) {
+    const v = evaluateFood(product({ ingredients: ing, allergenPanel: null }), p);
+    assert.notEqual(v.status, 'red', ing);
+  }
+  for (const ing of ['barley malt extract, sugar', 'malt extract, water', 'malt vinegar, salt', 'malted barley, water']) {
+    const v = evaluateFood(product({ ingredients: ing, allergenPanel: null }), p);
+    assert.equal(v.status, 'red', ing);
+  }
+});
+
+test('halal ham: whole word only, not hamamelis, graham, shami or champagne', () => {
+  const p = profile({ diets: ['halal'] });
+  for (const ing of ['hamamelis water, sugar', 'graham flour, sugar', 'shami spice, salt']) {
+    const v = evaluateFood(product({ ingredients: ing, allergenPanel: null }), p);
+    assert.notEqual(v.status, 'red', ing);
+  }
+  const veg = profile({ diets: ['vegetarian'] });
+  for (const ing of ['champagne vinegar, water', 'hamamelis, sugar']) {
+    assert.notEqual(evaluateFood(product({ ingredients: ing, allergenPanel: null }), veg).status, 'red', ing);
+  }
+  assert.equal(evaluateFood(product({ ingredients: 'smoked ham, salt', allergenPanel: null }), p).status, 'red');
+});
+
+test('egg ignores eggplant but still flags egg', () => {
+  const p = profile({ allergies: ['egg'] });
+  const v = evaluateFood(product({ ingredients: 'eggplant, olive oil, salt', allergenPanel: null }), p);
+  assert.notEqual(v.status, 'red');
+  assert.equal(evaluateFood(product({ ingredients: 'egg, sugar', allergenPanel: null }), p).status, 'red');
+});
+
 test('confirmed trigger food in ingredients is red; suspected is not red', () => {
   const confirmed = normalizeProfileData({
     ageBand: '4_6',
