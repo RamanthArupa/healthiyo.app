@@ -3,6 +3,7 @@ import type { User } from '@supabase/supabase-js';
 import { PACKS } from '../../shared/credits';
 import { isIdentityTakenError } from '../../shared/auth';
 import { deleteAccountApi, downloadExport } from '../lib/account';
+import { isStandalone } from '../lib/install';
 import { api, ensureUser, supabase } from '../lib/supabase';
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
   credits: number | null;
   onCreditsChanged: () => void;
   onAccountSwitched: () => void;
+  onShowInstall: () => void;
   onShowRouting: () => void;
   onShowComingSoon: () => void;
   onShowMenus: () => void;
@@ -30,7 +32,7 @@ function loadRazorpay(): Promise<void> {
   });
 }
 
-export default function Account({ user, credits, onCreditsChanged, onAccountSwitched, onShowRouting, onShowComingSoon, onShowMenus }: Props) {
+export default function Account({ user, credits, onCreditsChanged, onAccountSwitched, onShowInstall, onShowRouting, onShowComingSoon, onShowMenus }: Props) {
   const [email, setEmail] = useState('');
   const [signInEmail, setSignInEmail] = useState('');
   const [message, setMessage] = useState('');
@@ -352,6 +354,13 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
 
       <div className="card">
         <div className="inline-row">
+          {isStandalone() ? (
+            <span className="hint">Healthiyo is installed on this device.</span>
+          ) : (
+            <button type="button" className="secondary" onClick={onShowInstall}>
+              Install app
+            </button>
+          )}
           <button type="button" className="secondary" onClick={onShowRouting}>
             Routing panel
           </button>

@@ -11,6 +11,7 @@ import type { ReactionDraft } from '../lib/reactions';
 import { api } from '../lib/supabase';
 import { readBarcodeFromImage } from '../lib/barcode';
 import LabelScan from './LabelScan';
+import StatusIcon from './StatusIcon';
 
 type AnyVerdict = FoodVerdict | CosmeticVerdict;
 
@@ -80,6 +81,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<ScanResult | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [lastCode, setLastCode] = useState('');
   const [swaps, setSwaps] = useState<SwapList | null>(null);
   const [swapsBusy, setSwapsBusy] = useState(false);
   const [swapsError, setSwapsError] = useState('');
@@ -123,6 +126,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       busyRef.current = true;
       setBusy(true);
       setError('');
+      setNotFound(false);
+      setLastCode(code);
       try {
         const res = await api('/api/scan', {
           method: 'POST',
@@ -130,7 +135,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         });
         if (res.status === 404) {
           setResult(null);
-          setError('Product not found in Open Food Facts or Open Beauty Facts.');
+          setNotFound(true);
           return;
         }
         if (!res.ok) {
@@ -143,8 +148,11 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         setSwapsError('');
         setTyped('');
         onCredits(body.gate.balance);
-        if (body.gate.unlocked && body.household && speakOn) {
-          speakHeadline(`${body.household.headline}. ${body.household.strictest.reason}`);
+        if (body.gate.unlocked && body.household) {
+          window.dispatchEvent(new CustomEvent('healthiyo:verdict'));
+          if (speakOn) {
+            speakHeadline(`${body.household.headline}. ${body.household.strictest.reason}`);
+          }
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -209,7 +217,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       timerRef.current = window.setInterval(() => void captureFrame(), 300);
     } catch {
       stopCamera();
-      setError('Camera not available. Use a photo or type the barcode.');
+      setError('Camera is blocked. Allow camera access for this site in your browser settings, then try again — or type the barcode below.');
     }
   };
 
@@ -322,7 +330,27 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         </div>
 
         {busy && <p className="hint">Looking up…</p>}
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && (
+          <p className="error" role="alert">
+            {error}
+            {lastCode && (
+              <>
+                {' '}
+                <button type="button" className="link-btn inline-link" onClick={() => void lookup(lastCode)}>
+                  Try again
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        {notFound && (
+          <p className="hint" role="status">
+            We don't know this barcode yet.{' '}
+            <button type="button" className="link-btn inline-link" onClick={() => setLabelMode(true)}>
+              Photograph the label
+            </button>
+          </p>
+        )}
       </div>
 
       {result && (
@@ -345,7 +373,12 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             </div>
           ) : household && verdict && activeCard ? (
             <>
-              <h2 className={`headline status-${household.strictest.status}`}>{household.headline}</h2>
+              <h2 className={`headline status-${household.strictest.status}`} role="status" aria-live="polite">
+                <span className="status-icon">
+                  <StatusIcon status={household.strictest.status} />
+                  {household.headline}
+                </span>
+              </h2>
 
               <div className="chips" role="group" aria-label="Verdict per person">
                 {household.cards.map((c) => (
@@ -364,7 +397,10 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               <div className={`verdict-box status-border-${verdict.status}`}>
                 <p className="verdict-for">
                   {showingEveryone ? `Strictest: ${activeCard.label}` : activeCard.label} —{' '}
-                  <strong className={`status-${verdict.status}`}>{verdict.status.replace('_', ' ')}</strong>
+                  <strong className={`status-${verdict.status} status-icon`}>
+                    <StatusIcon status={verdict.status} />
+                    {verdict.status.replace('_', ' ')}
+                  </strong>
                 </p>
                 <p className="verdict-reason">{verdict.reason}</p>
                 {'saltWorking' in verdict && verdict.saltWorking && (
@@ -439,7 +475,12 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                             </p>
                             {c.sponsored && <span className="pill">Sponsored</span>}
                           </div>
-                          <p className={`verdict-reason status-${worst}`}>{c.headline}</p>
+                          <p className={`verdict-reason status-${worst}`}>
+                            <span className="status-icon">
+                              <StatusIcon status={worst} />
+                              {c.headline}
+                            </span>
+                          </p>
                           <div className="chips" role="group" aria-label="Verdict per person">
                             {c.statuses.map((s) => (
                               <span key={s.label} className="chip-btn person-chip">

@@ -15,6 +15,12 @@ export async function ensureUser() {
   return created.user;
 }
 
+export async function signInWithGoogle(): Promise<void> {
+  if (!supabase) throw new Error('Supabase env vars are missing');
+  const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
+  if (error) throw error;
+}
+
 export async function api(path: string, init: RequestInit = {}) {
   if (!supabase) throw new Error('Supabase env vars are missing');
   const { data } = await supabase.auth.getSession();

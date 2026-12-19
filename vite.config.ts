@@ -6,22 +6,34 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       manifest: {
         name: 'Healthiyo',
         short_name: 'Healthiyo',
-        description: 'Is this safe for my family? Scan a barcode or label.',
-        theme_color: '#1f7a4d',
-        background_color: '#ffffff',
+        description: 'Is it right for everyone in your family? Scan a barcode or photograph a label.',
+        id: '/',
+        start_url: '/?source=pwa',
+        scope: '/',
         display: 'standalone',
+        orientation: 'portrait',
+        theme_color: '#006BDD',
+        background_color: '#F5F8FC',
+        categories: ['health', 'food', 'lifestyle'],
         icons: [
           { src: 'pwa-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+        ],
+        screenshots: [
+          { src: 'screenshots/scan.png', sizes: '390x844', type: 'image/png', form_factor: 'narrow' },
+          { src: 'screenshots/result.png', sizes: '390x844', type: 'image/png', form_factor: 'narrow' },
         ],
       },
       workbox: {
-        // The service worker must never answer or cache /api calls.
+        // Precache the app shell; the service worker must never answer or cache /api calls.
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         navigateFallbackDenylist: [/^\/api\//],
+        runtimeCaching: [],
       },
     }),
   ],

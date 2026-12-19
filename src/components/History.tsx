@@ -9,6 +9,7 @@ interface Props {
   selectedId: string;
   onFlagScan: (scan: ScanRow, profileId: string) => void;
   onChanged: () => void;
+  onGoScan: () => void;
 }
 
 function dateKey(d: Date): string {
@@ -31,25 +32,28 @@ function dayLabel(key: string): string {
   return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-export default function History({ profiles, reactions, selectedId, onFlagScan, onChanged }: Props) {
+export default function History({ profiles, reactions, selectedId, onFlagScan, onChanged, onGoScan }: Props) {
   const [scans, setScans] = useState<ScanRow[]>([]);
   const [weekOffset, setWeekOffset] = useState(0);
   const [error, setError] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
 
-  useEffect(() => {
+  const loadScans = () => {
+    setError('');
     listScans()
       .then(setScans)
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
-  }, []);
+      .catch(() => setError('Could not load your history.'));
+  };
+
+  useEffect(loadScans, []);
 
   const removeScan = async (id: string) => {
     setError('');
     try {
       await deleteScanApi(id);
       setScans((rows) => rows.filter((s) => s.id !== id));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Could not delete that scan.');
     }
   };
 
@@ -58,8 +62,8 @@ export default function History({ profiles, reactions, selectedId, onFlagScan, o
     try {
       await deleteReactionApi(id);
       onChanged();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Could not delete that reaction.');
     }
   };
 
@@ -70,8 +74,8 @@ export default function History({ profiles, reactions, selectedId, onFlagScan, o
       setScans([]);
       setConfirmClear(false);
       onChanged();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setError('Could not clear your history.');
     }
   };
 
@@ -106,7 +110,14 @@ export default function History({ profiles, reactions, selectedId, onFlagScan, o
         </button>
       </div>
 
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}{' '}
+          <button type="button" className="link-btn inline-link" onClick={loadScans}>
+            Try again
+          </button>
+        </p>
+      )}
 
       {(scans.length > 0 || reactions.length > 0) && (
         <div className="inline-row">
@@ -190,7 +201,12 @@ export default function History({ profiles, reactions, selectedId, onFlagScan, o
 
       {scans.length === 0 && reactions.length === 0 && (
         <div className="card">
-          <p className="hint">No scans or reactions yet.</p>
+          <p>No scans yet.</p>
+          <div className="inline-row">
+            <button type="button" onClick={onGoScan}>
+              Scan something
+            </button>
+          </div>
         </div>
       )}
     </section>

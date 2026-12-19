@@ -15,6 +15,10 @@ import ComingSoon from './components/ComingSoon';
 import EventMenus from './components/EventMenus';
 import PublicMenu from './components/PublicMenu';
 import Legal from './components/Legal';
+import Welcome, { hasSeenWelcome } from './components/Welcome';
+import InstallPrompt from './components/InstallPrompt';
+import { dismissedRecently } from './lib/install';
+import { applyUpdate, initSW, onUpdateReady } from './lib/sw';
 
 type Tab = 'scan' | 'history' | 'profiles' | 'save';
 
@@ -32,10 +36,16 @@ export default function App() {
   const [reactions, setReactions] = useState<ReactionRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string>('everyone');
   const [editing, setEditing] = useState<ProfileRow | 'new' | null>(null);
+  const [onboardKey, setOnboardKey] = useState(0);
   const [reactionDraft, setReactionDraft] = useState<ReactionDraft | null>(null);
   const [showRouting, setShowRouting] = useState(false);
   const [showComingSoon, setShowComingSoon] = useState(false);
   const [showMenus, setShowMenus] = useState(false);
+  const [showWelcome, setShowWelcome] = useState(!hasSeenWelcome());
+  const [showInstall, setShowInstall] = useState(false);
+  const [installSeen, setInstallSeen] = useState(false);
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const [updateReady, setUpdateReady] = useState(false);
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'scan', label: 'Scan' },
@@ -100,8 +110,43 @@ export default function App() {
     return () => sub?.data.subscription.unsubscribe();
   }, [loadProfiles, loadReactions, loadCredits]);
 
+  // Offline banner.
+  useEffect(() => {
+    const on = () => setOffline(false);
+    const off = () => setOffline(true);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+
+  // Service worker updates: never reload silently.
+  useEffect(() => onUpdateReady(setUpdateReady), []);
+
+  // Own install card after the first verdict of a session (mock 8).
+  useEffect(() => {
+    const onVerdict = () => {
+      if (installSeen || dismissedRecently()) return;
+      setInstallSeen(true);
+      setShowInstall(true);
+    };
+    window.addEventListener('healthiyo:verdict', onVerdict);
+    return () => window.removeEventListener('healthiyo:verdict', onVerdict);
+  }, [installSeen]);
+
+  const afterWelcome = () => {
+    setShowWelcome(false);
+    void loadProfiles();
+  };
+
   if (LEGAL_PAGE) {
     return <Legal kind={LEGAL_PAGE} />;
+  }
+
+  if (showWelcome) {
+    return <Welcome onGetStarted={afterWelcome} />;
   }
 
   if (MENU_SLUG) {
@@ -118,10 +163,16 @@ export default function App() {
   if (editing) {
     return (
       <Onboarding
+        key={editing === 'new' ? onboardKey : `edit-${editing.id}`}
         initial={editing === 'new' ? null : editing}
         onCancel={() => setEditing(null)}
         onSaved={() => {
           setEditing(null);
+          void loadProfiles();
+        }}
+        onSavedAnother={() => {
+          setOnboardKey((k) => k + 1);
+          setEditing('new');
           void loadProfiles();
         }}
       />
@@ -194,6 +245,12 @@ export default function App() {
         </div>
       </header>
 
+      {offline && (
+        <div className="offline-banner" role="status">
+          You're offline. Scans need a connection.
+        </div>
+      )}
+
       <main className="content">
         {!ready && <p role="status">{status}</p>}
 
@@ -227,6 +284,7 @@ export default function App() {
             selectedId={selectedId}
             onFlagScan={flagScan}
             onChanged={refreshAll}
+            onGoScan={() => setTab('scan')}
           />
         )}
         {ready && tab === 'save' && (
@@ -239,6 +297,7 @@ export default function App() {
               void loadReactions();
               void loadCredits();
             }}
+            onShowInstall={() => setShowInstall(true)}
             onShowRouting={() => setShowRouting(true)}
             onShowComingSoon={() => setShowComingSoon(true)}
             onShowMenus={() => setShowMenus(true)}
@@ -249,6 +308,17 @@ export default function App() {
           Product data from Open Food Facts and Open Beauty Facts (ODbL). Not medical advice.
         </footer>
       </main>
+
+      <InstallPrompt open={showInstall} onClose={() => setShowInstall(false)} />
+
+      {updateReady && (
+        <div className="update-toast" role="status">
+          New version ready
+          <button type="button" onClick={applyUpdate}>
+            Reload
+          </button>
+        </div>
+      )}
 
       <nav className="tabbar" aria-label="Main">
         {tabs.map((t) => (

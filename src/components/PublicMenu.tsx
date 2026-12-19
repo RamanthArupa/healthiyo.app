@@ -4,6 +4,7 @@ import { checkDish, type DishCheck, type MenuDish, type PublicMenu as PublicMenu
 import { STATUS_WORDS, STRICTNESS, buildHousehold, type HouseholdView } from '../../shared/household';
 import type { ProfileRow } from '../lib/profiles';
 import { fetchPublicMenu, unlockMenu } from '../lib/menus';
+import StatusIcon from './StatusIcon';
 
 interface Props {
   slug: string;
@@ -183,7 +184,12 @@ export default function PublicMenu({ slug, profiles }: Props) {
               <div key={i} className="card">
                 <div className="section-head">
                   <h3>{dish.name}</h3>
-                  <span className={`pill status-bg-${shown.status}`}>{STATUS_WORDS[shown.status]}</span>
+                  <span className={`pill status-bg-${shown.status}`}>
+                    <span className="status-icon">
+                      <StatusIcon status={shown.status} size={14} />
+                      {STATUS_WORDS[shown.status]}
+                    </span>
+                  </span>
                 </div>
                 <div className={`verdict-box status-border-${shown.status}`}>
                   <p className="verdict-for">{who}</p>

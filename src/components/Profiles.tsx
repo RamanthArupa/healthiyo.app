@@ -74,10 +74,10 @@ export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged
 
       {profiles.length === 0 && (
         <div className="card">
-          <p>Add the people you shop for. Each profile gets its own verdict on every scan.</p>
+          <p>Each profile gets its own verdict on every scan.</p>
           <div className="inline-row">
             <button type="button" onClick={onAdd}>
-              Add a profile
+              Add your first person
             </button>
             <button type="button" className="secondary" onClick={() => void seedDemo()}>
               Load demo profiles
