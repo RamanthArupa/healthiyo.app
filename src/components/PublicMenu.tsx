@@ -7,6 +7,7 @@ import type { ProfileRow } from '../lib/profiles';
 import { fetchPublicMenu, unlockMenu } from '../lib/menus';
 import StatusIcon from './StatusIcon';
 import Sparkle from './Sparkle';
+import BackButton from './BackButton';
 import { unlockSpeech } from '../lib/speech';
 
 type SnapshotMenu = MenuSnapshot & { slug: string; publishedAt: string };
@@ -78,6 +79,7 @@ function updatedAgo(iso: string): string {
 interface Props {
   slug: string;
   profiles: ProfileRow[];
+  onBack?: () => void;
 }
 
 interface DishView {
@@ -85,7 +87,7 @@ interface DishView {
   household: HouseholdView<DishCheck> | null;
 }
 
-export default function PublicMenu({ slug, profiles }: Props) {
+export default function PublicMenu({ slug, profiles, onBack }: Props) {
   const [menu, setMenu] = useState<MenuData | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -188,8 +190,9 @@ export default function PublicMenu({ slug, profiles }: Props) {
   return (
     <div className="sheet">
       <div className="sheet-head">
+        {onBack && <BackButton onClick={onBack} />}
         <a className="page-lockup" href="/" aria-label="Healthiyo">
-          <img src="/brand/lockup-960.png" alt="Healthiyo" width={160} />
+          <img src="/brand/lockup-960.png" alt="Healthiyo" width={140} />
         </a>
         <span className="step-count">Event menu</span>
       </div>

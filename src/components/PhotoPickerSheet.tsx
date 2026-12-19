@@ -2,6 +2,7 @@
 // Used by the barcode photo button in Scan.tsx and by each slot in LabelScan.tsx.
 
 import { useRef } from 'react';
+import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
 
 interface Props {
   open: boolean;
@@ -12,6 +13,8 @@ interface Props {
 export default function PhotoPickerSheet({ open, onClose, onFile }: Props) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
+  const close = useBackLayer({ id: 'photo-picker', kind: 'sheet', active: open, onClose });
+  const swipe = useSwipeDown(close);
 
   if (!open) return null;
 
@@ -19,12 +22,12 @@ export default function PhotoPickerSheet({ open, onClose, onFile }: Props) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (file) onFile(file);
-    onClose();
+    close();
   };
 
   return (
-    <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Add a photo" onClick={onClose}>
-      <section className="install-sheet photo-sheet" onClick={(e) => e.stopPropagation()}>
+    <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Add a photo" onClick={close}>
+      <section className="install-sheet photo-sheet" onClick={(e) => e.stopPropagation()} {...swipe}>
         <div className="install-grabber" aria-hidden="true" />
         <h2>Add a photo</h2>
         <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={handle} />
@@ -43,7 +46,7 @@ export default function PhotoPickerSheet({ open, onClose, onFile }: Props) {
           </svg>
           Choose from gallery
         </button>
-        <button type="button" className="ghost-btn" onClick={onClose}>
+        <button type="button" className="ghost-btn" onClick={close}>
           Cancel
         </button>
       </section>

@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { buildShareText, shareUrl, type ShareInput } from '../../shared/share';
 import { logShare, performShare } from '../lib/share';
+import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
 
 interface Props {
   open: boolean;
@@ -15,6 +16,8 @@ export default function ShareSheet({ open, onClose, input }: Props) {
   const [includeReason, setIncludeReason] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const close = useBackLayer({ id: 'share-sheet', kind: 'sheet', active: open, onClose });
+  const swipe = useSwipeDown(close);
 
   const text = useMemo(
     () => buildShareText({ ...input, includeNicknames, includeReason }),
@@ -34,7 +37,7 @@ export default function ShareSheet({ open, onClose, input }: Props) {
       const used = await performShare(text, url);
       if (used !== 'cancelled') {
         void logShare(used);
-        onClose();
+        close();
       }
     } catch {
       setError('Could not open sharing, try again');
@@ -44,8 +47,8 @@ export default function ShareSheet({ open, onClose, input }: Props) {
   };
 
   return (
-    <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Share result" onClick={onClose}>
-      <section className="install-sheet share-sheet" onClick={(e) => e.stopPropagation()}>
+    <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Share result" onClick={close}>
+      <section className="install-sheet share-sheet" onClick={(e) => e.stopPropagation()} {...swipe}>
         <div className="install-grabber" aria-hidden="true" />
         <h2>Share this result</h2>
 

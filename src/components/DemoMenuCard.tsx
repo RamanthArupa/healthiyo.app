@@ -1,12 +1,17 @@
 // "Try the demo menu" card: QR code for the synthetic sample menu, built from
-// the app's own origin. Shown on Event menus and on the Scan tab's empty state.
+// the app's own origin. Shown only on the Scan home.
 
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 
 const DEMO_SLUG = 'demomenu01';
 
-export default function DemoMenuCard() {
+interface Props {
+  /** Opens the demo menu in-app; falls back to a normal link when absent. */
+  onOpen?: () => void;
+}
+
+export default function DemoMenuCard({ onOpen }: Props) {
   const [qr, setQr] = useState('');
   const url = `${window.location.origin}/m/${DEMO_SLUG}`;
 
@@ -25,7 +30,16 @@ export default function DemoMenuCard() {
       <p className="hint">A sample restaurant menu with 14 dishes. Checking it is free.</p>
       <div className="demo-menu-row">
         {qr && <img src={qr} alt="QR code for the demo menu" width={96} height={96} />}
-        <a className="scan-secondary demo-open" href={url} target="_blank" rel="noreferrer">
+        <a
+          className="scan-secondary demo-open"
+          href={url}
+          onClick={(e) => {
+            if (onOpen) {
+              e.preventDefault();
+              onOpen();
+            }
+          }}
+        >
           Open
         </a>
       </div>

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { listNotifyMe, setNotifyMe } from '../lib/events';
+import { useBackLayer } from '../lib/useBackLayer';
+import BackButton from './BackButton';
 
 interface Props {
   onClose: () => void;
@@ -21,6 +23,7 @@ const PACKS: { id: string; title: string; detail: string; next?: boolean }[] = [
 export default function ComingSoon({ onClose }: Props) {
   const [notified, setNotified] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
+  const close = useBackLayer({ id: 'coming-soon', kind: 'screen', active: true, onClose });
 
   useEffect(() => {
     listNotifyMe()
@@ -47,9 +50,7 @@ export default function ComingSoon({ onClose }: Props) {
   return (
     <div className="sheet">
       <div className="sheet-head">
-        <button type="button" className="link-btn" onClick={onClose}>
-          Back
-        </button>
+        <BackButton onClick={close} />
         <span className="step-count">Coming soon</span>
       </div>
 

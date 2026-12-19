@@ -17,6 +17,9 @@ import PublicMenu from './components/PublicMenu';
 import PublicProduct from './components/PublicProduct';
 import Legal from './components/Legal';
 import VoiceSetup from './components/voice/VoiceSetup';
+import { nav } from './lib/nav';
+import { useBackLayer } from './lib/useBackLayer';
+import { hideDemoForSession } from './lib/demo';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
 import InstallPrompt from './components/InstallPrompt';
 import Sparkle from './components/Sparkle';
@@ -41,6 +44,8 @@ export default function App() {
   const [credits, setCredits] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>('profiles');
   const [menuSlug, setMenuSlug] = useState<string | null>(MENU_SLUG);
+  const [sharedBarcode, setSharedBarcode] = useState<string | null>(SHARED_BARCODE);
+  const [legalPage, setLegalPage] = useState<string | null>(LEGAL_PAGE);
   const [pendingScan, setPendingScan] = useState<string | null>(SCAN_PARAM);
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [reactions, setReactions] = useState<ReactionRecord[]>([]);
@@ -52,7 +57,7 @@ export default function App() {
   const [showRouting, setShowRouting] = useState(false);
   const [showComingSoon, setShowComingSoon] = useState(false);
   const [showMenus, setShowMenus] = useState(false);
-  const [showWelcome, setShowWelcome] = useState(!hasSeenWelcome());
+  const [showWelcome, setShowWelcome] = useState(() => !hasSeenWelcome() && !MENU_SLUG && !SHARED_BARCODE && !LEGAL_PAGE);
   const [showInstall, setShowInstall] = useState(false);
   const [installSeen, setInstallSeen] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
@@ -143,6 +148,51 @@ export default function App() {
     if (ready && pendingScan && profiles.length > 0) setTab('scan');
   }, [ready, pendingScan, profiles.length]);
 
+  // Deep links opened directly: the back arrow goes to the Scan home, not out of the app.
+  useEffect(() => {
+    if (!MENU_SLUG && !SHARED_BARCODE && !LEGAL_PAGE) return;
+    nav.ensureBackUnderDeepLink('deep-link', () => {
+      setMenuSlug(null);
+      setSharedBarcode(null);
+      setLegalPage(null);
+      window.history.replaceState({ healthiyoLayer: 'scan-home' }, '', '/');
+      setTab('scan');
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Event menu opened in-app (QR scan or Event menus): back closes it to wherever it came from.
+  const closeMenuLayer = useBackLayer({
+    id: 'event-menu',
+    kind: 'screen',
+    active: !!menuSlug && !MENU_SLUG,
+    onClose: () => setMenuSlug(null),
+  });
+
+  // Tabs other than Scan sit on the stack: Back (and the Scan tab) returns to Scan home.
+  const closeTabLayer = useBackLayer({
+    id: 'tab',
+    kind: 'screen',
+    active: tab !== 'scan',
+    onClose: () => setTab('scan'),
+  });
+
+  const hideDemoEverywhere = () => {
+    hideDemoForSession();
+    window.dispatchEvent(new Event('healthiyo:demo-hide'));
+  };
+
+  const switchTab = (next: Tab) => {
+    if (next === tab) return;
+    hideDemoEverywhere();
+    if (tab !== 'scan' && next === 'scan') {
+      closeTabLayer();
+      return;
+    }
+    setTab(next);
+    setWipeKey((k) => k + 1);
+  };
+
   // Own install card after the first verdict of a session (mock 8).
   useEffect(() => {
     const onVerdict = () => {
@@ -159,12 +209,12 @@ export default function App() {
     void loadProfiles();
   };
 
-  if (SHARED_BARCODE) {
-    return <PublicProduct barcode={SHARED_BARCODE} />;
+  if (sharedBarcode) {
+    return <PublicProduct barcode={sharedBarcode} onBack={() => nav.requestClose('deep-link')} />;
   }
 
-  if (LEGAL_PAGE) {
-    return <Legal kind={LEGAL_PAGE} />;
+  if (legalPage) {
+    return <Legal kind={legalPage as 'privacy' | 'terms'} onBack={() => nav.requestClose('deep-link')} />;
   }
 
   if (showWelcome) {
@@ -181,7 +231,7 @@ export default function App() {
               <Sparkle size={72} label={status} />
             </div>
           )}
-          <PublicMenu slug={menuSlug} profiles={profiles} />
+          <PublicMenu slug={menuSlug} profiles={profiles} onBack={MENU_SLUG ? () => nav.requestClose('deep-link') : closeMenuLayer} />
         </main>
       </div>
     );
@@ -257,7 +307,7 @@ export default function App() {
     });
   };
 
-  const goBuyCredits = () => setTab('save');
+  const goBuyCredits = () => switchTab('save');
 
   return (
     <div className="app">
@@ -280,7 +330,13 @@ export default function App() {
           </span>
           <label className="switcher">
             <span className="sr-only">Viewing for</span>
-            <select value={selectedId} onChange={(e) => setSelectedId(e.target.value)}>
+            <select
+              value={selectedId}
+              onChange={(e) => {
+                hideDemoEverywhere();
+                setSelectedId(e.target.value);
+              }}
+            >
               <option value="everyone">Everyone</option>
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -332,10 +388,7 @@ export default function App() {
             onBuyCredits={goBuyCredits}
             initialCode={pendingScan}
             onInitialDone={() => setPendingScan(null)}
-            onOpenMenu={(slug) => {
-              window.history.pushState(null, '', `/m/${slug}`);
-              setMenuSlug(slug);
-            }}
+            onOpenMenu={(slug) => setMenuSlug(slug)}
           />
         )}
         {ready && tab === 'history' && (
@@ -345,7 +398,7 @@ export default function App() {
             selectedId={selectedId}
             onFlagScan={flagScan}
             onChanged={refreshAll}
-            onGoScan={() => setTab('scan')}
+            onGoScan={() => switchTab('scan')}
           />
         )}
         {ready && tab === 'save' && (
@@ -389,12 +442,7 @@ export default function App() {
             type="button"
             className={tab === t.id ? 'active' : ''}
             aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => {
-              if (t.id !== tab) {
-                setTab(t.id);
-                setWipeKey((k) => k + 1);
-              }
-            }}
+            onClick={() => switchTab(t.id)}
           >
             {t.label}
           </button>

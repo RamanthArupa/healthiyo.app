@@ -13,6 +13,9 @@ import { nextCamera, pickCamera, type CameraInfo } from '../lib/camera';
 import { shrinkImage } from '../lib/image';
 import PhotoPickerSheet from './PhotoPickerSheet';
 import DemoMenuCard from './DemoMenuCard';
+import BackButton from './BackButton';
+import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
+import { demoVisibleNow, hideDemoForSession, markDemoDone } from '../lib/demo';
 import { type SwapItem } from '../lib/swaps';
 import type { ShareInput } from '../../shared/share';
 import ShareSheet from './ShareSheet';
@@ -99,7 +102,30 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const [labelBarcode, setLabelBarcode] = useState<string | null>(null);
   const [entryOpen, setEntryOpen] = useState(false);
   const [fallback, setFallback] = useState<FallbackState | null>(null);
+  const [demoShown, setDemoShown] = useState(() => demoVisibleNow());
+  const [demoCollapsing, setDemoCollapsing] = useState(false);
   const noFindTimerRef = useRef<number | null>(null);
+
+  /** Hides the Try demo card for the session (or for good when done = true), with a 180 ms collapse. */
+  const hideDemo = useCallback((done = false) => {
+    if (done) markDemoDone();
+    else hideDemoForSession();
+    setDemoCollapsing((collapsing) => {
+      if (collapsing) return collapsing;
+      window.setTimeout(() => {
+        setDemoShown(false);
+        setDemoCollapsing(false);
+      }, 180);
+      return true;
+    });
+  }, []);
+
+  // Other screens hide the demo card (tab switch, profile pill) via a window event.
+  useEffect(() => {
+    const onHide = () => hideDemo(false);
+    window.addEventListener('healthiyo:demo-hide', onHide);
+    return () => window.removeEventListener('healthiyo:demo-hide', onHide);
+  }, [hideDemo]);
 
   const openLabel = (barcode: string | null = null) => {
     setLabelBarcode(barcode);
@@ -143,6 +169,21 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   }, []);
 
   useEffect(() => stopCamera, [stopCamera]);
+
+  // Back-navigation layers: camera, result, fallback card, swap compare, label scan, entry sheet.
+  const closeResult = useCallback(() => {
+    setResult(null);
+    setFallback(null);
+    setBestSwap(null);
+    setCompare(null);
+  }, []);
+  const closeCamera = useBackLayer({ id: 'scan-camera', kind: 'screen', active: cameraOn, onClose: stopCamera });
+  const closeResultLayer = useBackLayer({ id: 'scan-result', kind: 'screen', active: !!result, onClose: closeResult });
+  const closeFallback = useBackLayer({ id: 'scan-fallback', kind: 'dialog', active: !!fallback, onClose: () => setFallback(null) });
+  const closeCompare = useBackLayer({ id: 'swap-compare', kind: 'screen', active: !!compare, onClose: () => setCompare(null) });
+  const closeLabel = useBackLayer({ id: 'label-scan', kind: 'screen', active: labelMode, onClose: () => setLabelMode(false) });
+  const closeEntry = useBackLayer({ id: 'scan-entry-sheet', kind: 'sheet', active: entryOpen, onClose: () => setEntryOpen(false) });
+  const entrySwipe = useSwipeDown(closeEntry);
 
   // Stop every track when the tab is hidden.
   useEffect(() => {
@@ -189,6 +230,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         onCredits(body.gate.balance);
         if (body.gate.unlocked && body.household) {
           window.dispatchEvent(new CustomEvent('healthiyo:verdict'));
+          hideDemo(true);
           const statuses = body.household.cards.map((c) => c.verdict.status);
           if (fallbackAfterVerdict(statuses)) {
             setFallback({
@@ -206,7 +248,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [onCredits],
+    [onCredits, hideDemo],
   );
 
   // Barcode from a shared /p link (?scan=): scan it once when the screen opens.
@@ -460,7 +502,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         onCredits={onCredits}
         onBuyCredits={onBuyCredits}
         initialBarcode={labelBarcode}
-        onClose={() => setLabelMode(false)}
+        onClose={closeLabel}
       />
     );
   }
@@ -475,7 +517,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         originalStatuses={household.cards.map((c) => ({ label: c.label, status: c.verdict.status }))}
         originalNutrients={result.product.food?.nutrients ?? {}}
         swap={compare}
-        onBack={() => setCompare(null)}
+        onBack={closeCompare}
       />
     );
   }
@@ -525,7 +567,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       {cameraOn ? (
         <div className="viewfinder">
           <video ref={videoRef} playsInline muted autoPlay className="viewfinder-video" />
-          <button type="button" className="vf-btn vf-close" aria-label="Close camera" onClick={stopCamera}>
+          <BackButton onClick={closeCamera} className="vf-back" />
+          <button type="button" className="vf-btn vf-close" aria-label="Close camera" onClick={closeCamera}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
@@ -566,7 +609,10 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           {fallback && (
             <div className="vf-fallback">
               <div className="fallback-card">
-                <p className="fallback-title">Can't check this one from the barcode</p>
+                <div className="fallback-head">
+                  <BackButton onClick={closeFallback} />
+                  <p className="fallback-title">Can't check this one from the barcode</p>
+                </div>
                 <p className="hint">{fallback.detail}</p>
                 <button type="button" className="scan-primary" onClick={() => openLabel(fallback.barcode)}>
                   Read the label instead
@@ -575,7 +621,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                   type="button"
                   className="scan-secondary"
                   onClick={() => {
-                    setFallback(null);
+                    closeFallback();
                     fallback.retry();
                   }}
                 >
@@ -592,6 +638,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             className="scan-primary"
             onClick={() => {
               unlockSpeech();
+              hideDemo();
               setEntryOpen(true);
             }}
             disabled={busy}
@@ -617,6 +664,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   unlockSpeech();
+                  hideDemo();
                   void lookup(typed);
                 }
               }}
@@ -626,6 +674,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               className="scan-check"
               onClick={() => {
                 unlockSpeech();
+                hideDemo();
                 void lookup(typed);
               }}
               disabled={busy}
@@ -633,17 +682,36 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               Check
             </button>
           </div>
+
+          <button
+            type="button"
+            className="scan-secondary scan-read-label"
+            onClick={() => {
+              unlockSpeech();
+              hideDemo();
+              openLabel(null);
+            }}
+            disabled={busy}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 5h16v14H4z" />
+              <path d="M8 9h8M8 13h5" />
+            </svg>
+            Read the label
+          </button>
+          <p className="hint scan-helper">No barcode, or loose and homemade food</p>
         </div>
       )}
 
-      {!result && !cameraOn && !busy && <DemoMenuCard />}
-
-      {!result && !cameraOn && (
-        <p className="scan-label-link">
-          <button type="button" className="link-btn" onClick={() => openLabel(null)}>
-            No barcode? Read the label
-          </button>
-        </p>
+      {!result && !cameraOn && !busy && demoShown && (
+        <div className={`demo-wrap${demoCollapsing ? ' demo-hiding' : ''}`}>
+          <DemoMenuCard
+            onOpen={() => {
+              hideDemo(true);
+              onOpenMenu?.('demomenu01');
+            }}
+          />
+        </div>
       )}
 
       {busy && <Sparkle size={72} label="Looking up…" />}
@@ -663,7 +731,10 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
 
       {fallback && !cameraOn && (
         <div className="card fallback-card">
-          <p className="fallback-title">Can't check this one from the barcode</p>
+          <div className="fallback-head">
+            <BackButton onClick={closeFallback} />
+            <p className="fallback-title">Can't check this one from the barcode</p>
+          </div>
           <p className="hint">{fallback.detail}</p>
           <div className="inline-row">
             <button type="button" className="scan-primary" onClick={() => openLabel(fallback.barcode)}>
@@ -673,7 +744,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               type="button"
               className="scan-secondary"
               onClick={() => {
-                setFallback(null);
+                closeFallback();
                 fallback.retry();
               }}
             >
@@ -684,14 +755,14 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       )}
 
       {entryOpen && (
-        <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Scan" onClick={() => setEntryOpen(false)}>
-          <section className="install-sheet entry-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Scan" onClick={closeEntry}>
+          <section className="install-sheet entry-sheet" onClick={(e) => e.stopPropagation()} {...entrySwipe}>
             <div className="install-grabber" aria-hidden="true" />
             <button
               type="button"
               className="entry-row"
               onClick={() => {
-                setEntryOpen(false);
+                closeEntry();
                 void startCamera();
               }}
             >
@@ -708,7 +779,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               type="button"
               className="entry-row"
               onClick={() => {
-                setEntryOpen(false);
+                closeEntry();
                 setPhotoPicker(true);
               }}
             >
@@ -721,7 +792,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                 <span className="hint">Take a photo or choose one from your gallery</span>
               </span>
             </button>
-            <button type="button" className="ghost-btn" onClick={() => setEntryOpen(false)}>
+            <button type="button" className="ghost-btn" onClick={closeEntry}>
               Cancel
             </button>
           </section>
@@ -733,13 +804,16 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       {result && (
         <article className="card result-card">
           {household && <Burst key={resultSeq} statuses={household.cards.map((c) => c.verdict.status)} />}
-          <p className="hint product-line">
-            {result.product.name}
-            {result.product.brand ? ` · ${result.product.brand}` : ''}{' '}
-            <span className="pill pill-muted source-tag">
-              {result.product.source === 'label_photo' ? 'From label photo' : 'From barcode'}
-            </span>
-          </p>
+          <div className="result-head">
+            <BackButton onClick={closeResultLayer} />
+            <p className="hint product-line">
+              {result.product.name}
+              {result.product.brand ? ` · ${result.product.brand}` : ''}{' '}
+              <span className="pill pill-muted source-tag">
+                {result.product.source === 'label_photo' ? 'From label photo' : 'From barcode'}
+              </span>
+            </p>
+          </div>
 
           {!result.gate.unlocked ? (
             <div className="verdict-box locked-box">

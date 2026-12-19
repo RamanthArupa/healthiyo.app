@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useBackLayer } from '../lib/useBackLayer';
 import {
   AGE_BANDS,
   AGE_BAND_LABELS,
@@ -80,6 +81,15 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel 
   const [loadingFollowUps, setLoadingFollowUps] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const initialDataRef = useRef(initial?.data ?? emptyProfileData('adult'));
+  const requestClose = useBackLayer({
+    id: 'onboarding',
+    kind: 'screen',
+    active: true,
+    onClose: onCancel,
+    isDirty: () =>
+      label.trim() !== (initial?.label ?? '') || JSON.stringify(data) !== JSON.stringify(initialDataRef.current),
+  });
 
   const child = isChild(data.ageBand);
   const hasEczema = data.conditions.includes('eczema');
@@ -177,7 +187,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel 
   const back = () => {
     setError('');
     if (step === 0) {
-      onCancel();
+      requestClose();
       return;
     }
     setStep((s) => Math.max(s - 1, 0));

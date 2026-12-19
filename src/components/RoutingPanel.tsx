@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { useBackLayer } from '../lib/useBackLayer';
+import BackButton from './BackButton';
 
 interface ModelCallRow {
   id: number;
@@ -32,6 +34,7 @@ function costOf(row: ModelCallRow): number | null {
 }
 
 export default function RoutingPanel({ onClose }: Props) {
+  const close = useBackLayer({ id: 'routing-panel', kind: 'screen', active: true, onClose });
   const [calls, setCalls] = useState<ModelCallRow[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -84,9 +87,7 @@ export default function RoutingPanel({ onClose }: Props) {
   return (
     <div className="sheet">
       <div className="sheet-head">
-        <button type="button" className="link-btn" onClick={onClose}>
-          Back
-        </button>
+        <BackButton onClick={close} />
         <span className="step-count">Routing panel</span>
       </div>
 

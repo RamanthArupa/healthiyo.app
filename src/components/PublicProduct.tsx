@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react';
 import type { LightBand, LightNutrient } from '../../shared/trafficLights';
+import BackButton from './BackButton';
 
 interface PublicProductData {
   barcode: string;
@@ -27,7 +28,7 @@ function logPublicEvent(name: 'shared_page_view' | 'shared_page_cta'): void {
   }).catch(() => {});
 }
 
-export default function PublicProduct({ barcode }: { barcode: string }) {
+export default function PublicProduct({ barcode, onBack }: { barcode: string; onBack?: () => void }) {
   const [product, setProduct] = useState<PublicProductData | null>(null);
   const [error, setError] = useState(false);
 
@@ -46,6 +47,7 @@ export default function PublicProduct({ barcode }: { barcode: string }) {
   return (
     <div className="shared-page">
       <header className="shared-header">
+        {onBack && <BackButton onClick={onBack} />}
         <span className="brand-logos">
           <img src="/brand/mark-128.png" alt="" width={28} aria-hidden="true" />
           <img src="/brand/wordmark-480.png" alt="Healthiyo" height={18} />

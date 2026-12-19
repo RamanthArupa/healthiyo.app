@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import DiscardDialog from './components/DiscardDialog';
 import './styles.css';
 import { captureInstallPrompt } from './lib/install';
 import { initSW } from './lib/sw';
@@ -13,5 +14,6 @@ initSW();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
+    <DiscardDialog />
   </StrictMode>,
 );

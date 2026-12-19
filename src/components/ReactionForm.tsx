@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import BackButton from './BackButton';
+import { useBackLayer } from '../lib/useBackLayer';
 import {
   REACTION_KINDS,
   REACTION_KIND_LABELS,
@@ -45,6 +47,18 @@ export default function ReactionForm({ profiles, reactions, draft, onCancel, onS
   const [handled, setHandled] = useState<Set<string>>(new Set());
 
   const profile = profiles.find((p) => p.id === profileId) ?? null;
+  const close = useBackLayer({
+    id: 'reaction-form',
+    kind: 'screen',
+    active: true,
+    onClose: onCancel,
+    isDirty: () =>
+      kinds.length > 0 ||
+      note.trim() !== '' ||
+      hoursAfter.trim() !== '' ||
+      homemadeText !== (draft.ingredients ?? []).join(', ') ||
+      ticked.size !== (draft.labelIngredients ?? []).length,
+  });
 
   const toggleKind = (k: ReactionKind) =>
     setKinds((prev) => (prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k]));
@@ -140,10 +154,13 @@ export default function ReactionForm({ profiles, reactions, draft, onCancel, onS
   return (
     <div className="sheet">
       <div className="sheet-head">
-        <button type="button" className="link-btn" onClick={onCancel}>
-          {saved ? 'Done' : 'Cancel'}
-        </button>
+        <BackButton onClick={saved ? onCancel : close} />
         <span className="step-count">{saved ? 'Saved' : 'Flag a reaction'}</span>
+        {!saved && (
+          <button type="button" className="link-btn" onClick={close} disabled={saving}>
+            Cancel
+          </button>
+        )}
       </div>
 
       {saved ? (
@@ -256,7 +273,7 @@ export default function ReactionForm({ profiles, reactions, draft, onCancel, onS
           {error && <p className="error" role="alert">{error}</p>}
 
           <div className="nav-row">
-            <button type="button" className="secondary" onClick={onCancel} disabled={saving}>
+            <button type="button" className="secondary" onClick={close} disabled={saving}>
               Cancel
             </button>
             <button type="button" onClick={() => void save()} disabled={saving}>

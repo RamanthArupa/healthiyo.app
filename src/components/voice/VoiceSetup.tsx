@@ -38,6 +38,8 @@ import { api } from '../../lib/supabase';
 import { createProfile } from '../../lib/profiles';
 import { blobToBase64, encodeWav, resampleTo16k, rmsLevel } from '../../lib/audio';
 import { browserSpeechAvailable, cancel as cancelSpeech, listenWithBrowser, speak } from '../../lib/speech';
+import { useBackLayer } from '../../lib/useBackLayer';
+import BackButton from '../BackButton';
 import StartStep from './StartStep';
 import QuestionStep, { type NotedChip } from './QuestionStep';
 import ConfirmStep, { type VoicePerson } from './ConfirmStep';
@@ -580,6 +582,60 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
     onCancel();
   };
 
+  const requestClose = useBackLayer({
+    id: 'voice-setup',
+    kind: 'screen',
+    active: true,
+    onClose: cancelAll,
+    isDirty: () => phase !== 'start' && persons.some((p) => p.label.trim() !== '' || p.transcript.length > 0),
+  });
+
+  /** Back arrow: previous question within the interview; closes from the start screen. */
+  const goBack = () => {
+    stopListening();
+    cancelSpeech();
+    if (phase === 'start') {
+      requestClose();
+      return;
+    }
+    if (phase === 'confirm') {
+      setPhase('anyoneElse');
+      return;
+    }
+    if (phase === 'followups' || phase === 'anyoneElse') {
+      const last = Math.max(0, qs.length - 1);
+      setSession({ ...session, phase: 'questions', questionIndex: last });
+      setQuestionIndex(last);
+      setPhase('questions');
+      resetStep();
+      return;
+    }
+    if (phase === 'questions') {
+      if (condStage > 0) {
+        setCondStage(condStage - 1);
+        resetStep();
+        return;
+      }
+      if (questionIndex > 0) {
+        const prev = questionIndex - 1;
+        setSession({ ...session, questionIndex: prev });
+        setQuestionIndex(prev);
+        resetStep();
+        return;
+      }
+      if (personIndex > 0) {
+        const prevPerson = personIndex - 1;
+        const prevQs = questionsFor(persons[prevPerson].data.ageBand);
+        const last = Math.max(0, prevQs.length - 1);
+        setSession({ phase: 'questions', personIndex: prevPerson, questionIndex: last });
+        setQuestionIndex(last);
+        resetStep();
+        return;
+      }
+      requestClose();
+    }
+  };
+
   // --- Tap controls (Type / Fix this / fallback) ------------------------------
 
   const toggleList = <T extends string>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -751,11 +807,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
     <div className="voice-setup">
       <div className="onb-top">
         <div className="onb-top-row">
-          <button type="button" className="back-btn" aria-label="Back" onClick={cancelAll}>
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M15 5l-7 7 7 7" />
-            </svg>
-          </button>
+          <BackButton onClick={goBack} />
           <span className="onb-step-count" style={{ flex: 1 }}>Voice setup</span>
           <button type="button" className="link-btn" onClick={onSwitchToTap}>
             Tap answers

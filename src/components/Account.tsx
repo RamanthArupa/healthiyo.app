@@ -4,6 +4,8 @@ import { PACKS } from '../../shared/credits';
 import { isIdentityTakenError } from '../../shared/auth';
 import { deleteAccountApi, downloadExport } from '../lib/account';
 import { isStandalone } from '../lib/install';
+import { useBackLayer } from '../lib/useBackLayer';
+import BackButton from './BackButton';
 import { api, ensureUser, supabase } from '../lib/supabase';
 
 interface Props {
@@ -40,6 +42,16 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteWord, setDeleteWord] = useState('');
+  const closeConfirmDelete = useBackLayer({
+    id: 'delete-account',
+    kind: 'dialog',
+    active: confirmDelete,
+    onClose: () => {
+      setConfirmDelete(false);
+      setDeleteWord('');
+      setError('');
+    },
+  });
 
   const anonymous = user?.is_anonymous === true;
 
@@ -208,17 +220,7 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
     return (
       <div className="sheet">
         <div className="sheet-head">
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => {
-              setConfirmDelete(false);
-              setDeleteWord('');
-              setError('');
-            }}
-          >
-            Back
-          </button>
+          <BackButton onClick={closeConfirmDelete} />
           <span className="step-count">Delete account</span>
         </div>
         <h2>Delete my account and data</h2>

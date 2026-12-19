@@ -1,17 +1,21 @@
 // Public legal pages: /privacy and /terms. No sign-in required.
 
+import BackButton from './BackButton';
+
 interface Props {
   kind: 'privacy' | 'terms';
+  onBack?: () => void;
 }
 
 const DRAFT = 'Draft for the buildathon, not legal advice.';
 
-export default function Legal({ kind }: Props) {
+export default function Legal({ kind, onBack }: Props) {
   return (
     <div className="sheet legal">
       <div className="sheet-head">
+        {onBack && <BackButton onClick={onBack} />}
         <a className="page-lockup" href="/" aria-label="Healthiyo">
-          <img src="/brand/lockup-960.png" alt="Healthiyo" width={200} />
+          <img src="/brand/lockup-960.png" alt="Healthiyo" width={160} />
         </a>
         <span className="step-count">{DRAFT}</span>
       </div>

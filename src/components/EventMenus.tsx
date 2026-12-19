@@ -12,7 +12,8 @@ import {
   type MenuRecord,
 } from '../lib/menus';
 import { whatsappShare } from '../lib/share';
-import DemoMenuCard from './DemoMenuCard';
+import { useBackLayer } from '../lib/useBackLayer';
+import BackButton from './BackButton';
 
 interface Props {
   user: User | null;
@@ -61,6 +62,13 @@ export default function EventMenus({ user, onClose }: Props) {
   const [qrPng, setQrPng] = useState('');
 
   const anonymous = user?.is_anonymous === true;
+  const closeScreen = useBackLayer({
+    id: 'event-menus',
+    kind: 'screen',
+    active: true,
+    onClose,
+    isDirty: () => draft !== null && (draft.dishes.length > 0 || dish.name.trim() !== '' || dish.ingredients.trim() !== ''),
+  });
 
   const reload = () => {
     listMenus()
@@ -158,9 +166,7 @@ export default function EventMenus({ user, onClose }: Props) {
   return (
     <div className="sheet">
       <div className="sheet-head">
-        <button
-          type="button"
-          className="link-btn"
+        <BackButton
           onClick={() => {
             if (draft && qrSvg) {
               setDraft(null);
@@ -169,12 +175,10 @@ export default function EventMenus({ user, onClose }: Props) {
             } else if (draft) {
               setDraft(null);
             } else {
-              onClose();
+              closeScreen();
             }
           }}
-        >
-          Back
-        </button>
+        />
         <span className="step-count">Event menus</span>
       </div>
 
@@ -262,7 +266,6 @@ export default function EventMenus({ user, onClose }: Props) {
       {/* List + create form */}
       {!draft && (
         <>
-          <DemoMenuCard />
           {anonymous ? (
             <div className="card">
               <p>Save your account to publish a menu.</p>

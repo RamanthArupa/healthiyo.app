@@ -5,6 +5,7 @@ import { useState } from 'react';
 import type { VerdictStatus } from '../../shared/foodVerdict';
 import { STATUS_WORDS } from '../../shared/household';
 import { takeSwap, type SwapItem } from '../lib/swaps';
+import BackButton from './BackButton';
 
 interface Props {
   originalBarcode: string;
@@ -45,12 +46,10 @@ export default function SwapCompare({ originalBarcode, originalName, originalSta
 
   return (
     <div className="sheet">
-      <button type="button" className="link-btn compare-back" onClick={onBack}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-          <path d="M15 5l-7 7 7 7" />
-        </svg>
-        Back to {originalName}
-      </button>
+      <div className="compare-back">
+        <BackButton onClick={onBack} />
+        <span className="step-count">Back to {originalName}</span>
+      </div>
 
       <section className="card">
         <div className="compare-grid compare-head">

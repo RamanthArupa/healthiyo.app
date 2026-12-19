@@ -2721,3 +2721,86 @@ textarea {
   font-weight: 700;
   font-size: 1.05rem;
 }
+
+/* --- Back navigation, Scan home order, Try demo fade --------------------- */
+
+.vf-back {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  background: rgba(14, 27, 46, 0.55);
+  color: #fff;
+  border-radius: 50%;
+}
+
+.vf-close {
+  left: 64px;
+}
+
+.result-head,
+.fallback-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.result-head {
+  margin: -4px 0 4px -6px;
+}
+
+.fallback-head {
+  justify-content: flex-start;
+  text-align: left;
+  margin-left: -6px;
+}
+
+.fallback-head .fallback-title {
+  flex: 1;
+}
+
+.compare-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.scan-read-label {
+  width: 100%;
+  height: 48px;
+}
+
+.demo-wrap {
+  max-height: 400px;
+  overflow: hidden;
+  transition: opacity 180ms var(--ease), max-height 180ms var(--ease);
+}
+
+.demo-wrap.demo-hiding {
+  opacity: 0;
+  max-height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-wrap {
+    transition: none;
+  }
+}
+
+.discard-backdrop {
+  align-items: center;
+  z-index: 70;
+}
+
+.discard-dialog {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 18px;
+  width: calc(100% - 32px);
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}

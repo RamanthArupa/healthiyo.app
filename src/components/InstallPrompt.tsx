@@ -9,6 +9,7 @@ import {
   promptInstall,
   subscribeInstall,
 } from '../lib/install';
+import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
 
 interface Props {
   /** Shows the sheet; also records install_prompt_shown. */
@@ -32,6 +33,8 @@ export default function InstallPrompt({ open, onClose }: Props) {
   useEffect(() => subscribeInstall(() => setTick((t) => t + 1)), []);
 
   const mode = open ? currentMode() : null;
+  const close = useBackLayer({ id: 'install-sheet', kind: 'sheet', active: mode !== null, onClose });
+  const swipe = useSwipeDown(close);
 
   useEffect(() => {
     if (mode) void logInstallEvent('install_prompt_shown');
@@ -44,18 +47,18 @@ export default function InstallPrompt({ open, onClose }: Props) {
     const accepted = await promptInstall();
     if (accepted) {
       await logInstallEvent('install_accepted');
-      onClose();
+      close();
     }
   };
 
   const notNow = () => {
     dismissInstall();
-    onClose();
+    close();
   };
 
   return (
     <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Install Healthiyo">
-      <section className="install-sheet">
+      <section className="install-sheet" {...swipe}>
         <div className="install-grabber" aria-hidden="true" />
         <div className="install-head">
           <span className="install-icon" aria-hidden="true">

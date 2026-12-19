@@ -6,6 +6,7 @@ import { shrinkImage } from '../lib/image';
 import { readBarcodeFromImage } from '../lib/barcode';
 import Sparkle from './Sparkle';
 import PhotoPickerSheet from './PhotoPickerSheet';
+import BackButton from './BackButton';
 import VoiceBar from './VoiceBar';
 import ShareSheet from './ShareSheet';
 import SwapsCard from './SwapsCard';
@@ -152,11 +153,7 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
   return (
     <div className="sheet label-sheet">
       <div className="onb-top-row">
-        <button type="button" className="back-btn" aria-label="Back" onClick={onClose}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M15 5l-7 7 7 7" />
-          </svg>
-        </button>
+        <BackButton onClick={onClose} />
         <span className="step-count">Photograph the label</span>
       </div>
 
