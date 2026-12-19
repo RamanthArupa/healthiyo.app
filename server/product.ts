@@ -153,7 +153,10 @@ export async function searchProducts(category: string, kind: 'food' | 'cosmetic'
       headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return [];
+    if (!res.ok) {
+      console.warn('Product search returned', res.status, category);
+      return [];
+    }
     const json = (await res.json()) as { products?: OffProduct[] };
     const out: ProductResult[] = [];
     for (const p of json.products ?? []) {
@@ -162,7 +165,8 @@ export async function searchProducts(category: string, kind: 'food' | 'cosmetic'
       out.push(kind === 'food' ? mapFood(code, p) : mapCosmetic(code, p));
     }
     return out;
-  } catch {
+  } catch (err) {
+    console.warn('Product search failed', category, err instanceof Error ? err.message : err);
     return [];
   }
 }
