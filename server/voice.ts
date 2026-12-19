@@ -21,6 +21,67 @@ const MAX_SECONDS = 25;
 
 const DEFAULT_ASR_BASE = 'https://audio-prod.us-virginia-1.direct.fireworks.ai';
 
+function isGeminiBase(baseUrl: string): boolean {
+  return /generativelanguage\.googleapis\.com/i.test(baseUrl);
+}
+
+/** Gemini generateContent with inline WAV audio: transcribe in any language and translate to English. */
+async function geminiTranslate(baseUrl: string, model: string, apiKey: string, audio: Buffer) {
+  const base = baseUrl.replace(/\/+$/, '').replace(/\/v1beta$/, '');
+  const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const body = {
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          {
+            text: 'This is a short spoken answer about a family member\'s health profile. It may be in any language. Transcribe it and translate it into English. Return JSON with the English text and the spoken language name in English.',
+          },
+          { inline_data: { mime_type: 'audio/wav', data: audio.toString('base64') } },
+        ],
+      },
+    ],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'OBJECT',
+        properties: { text: { type: 'STRING' }, language: { type: 'STRING' } },
+        required: ['text', 'language'],
+      },
+    },
+  };
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    console.error('Gemini ASR request failed', res.status, detail.slice(0, 300));
+    return null;
+  }
+  const json = (await res.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  };
+  const raw = json.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
+  try {
+    const parsed = JSON.parse(raw) as { text?: unknown; language?: unknown };
+    return {
+      text: typeof parsed.text === 'string' ? parsed.text.trim() : '',
+      language: typeof parsed.language === 'string' ? parsed.language : null,
+      promptTokens: json.usageMetadata?.promptTokenCount ?? null,
+      completionTokens: json.usageMetadata?.candidatesTokenCount ?? null,
+      served: model,
+    };
+  } catch {
+    console.error('Gemini ASR returned unreadable JSON');
+    return null;
+  }
+}
+
 function asrConfig() {
   return {
     baseUrl: (process.env.ASR_BASE_URL ?? DEFAULT_ASR_BASE).replace(/\/+$/, ''),
@@ -75,6 +136,26 @@ export const voiceTranscribe: RequestHandler = async (req, res) => {
 
   const started = Date.now();
   try {
+    if (isGeminiBase(baseUrl)) {
+      const result = await geminiTranslate(baseUrl, model, apiKey, audio);
+      if (!result) {
+        res.status(502).json({ error: 'Could not transcribe the audio, try again' });
+        return;
+      }
+      await recordModelCall({
+        ownerId,
+        kind: 'asr',
+        modelRequested: model,
+        modelServed: result.served,
+        promptTokens: result.promptTokens,
+        completionTokens: result.completionTokens,
+        costUsd: null,
+        latencyMs: Date.now() - started,
+        escalated: false,
+      });
+      res.json({ text: result.text, language: result.language });
+      return;
+    }
     const buildForm = () => {
       const form = new FormData();
       form.append('file', new Blob([new Uint8Array(audio)], { type: 'audio/wav' }), 'audio.wav');
