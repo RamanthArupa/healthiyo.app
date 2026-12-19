@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import { packById } from '../shared/credits';
 import { admin } from './supabaseAdmin';
+import { recordEvent } from './observability';
 import { creditsBalanceFor } from './scan';
 
 const KEY_ID = process.env.RAZORPAY_KEY_ID;
@@ -76,6 +77,7 @@ async function creditPurchase(orderId: string, paymentId: string, payment?: { am
       .update({ status: 'paid' })
       .eq('order_id', orderId);
     if (updateError) throw updateError;
+    void recordEvent(order.owner_id, 'purchase');
   }
 }
 

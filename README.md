@@ -152,3 +152,39 @@ Product data comes from Open Food Facts and Open Beauty Facts, available under t
 All demo data is synthetic. Healthiyo is not medical advice.
 
 Built with Claude Code on Fireworks Nexus.
+
+## Admin dashboard (/admin)
+
+An admin-only observability and analytics dashboard at `/admin` (aggregates
+only). Not linked from the app; its bundle is lazy-loaded, so normal users
+never download it.
+
+**Make a user admin** (SQL editor only, never from the app):
+
+```sql
+update auth.users
+set raw_app_meta_data = coalesce(raw_app_meta_data, '{}'::jsonb) || '{"role": "admin"}'
+where email = 'you@example.com';
+```
+
+**Environment:** set `OBS_SALT` (any long random string) on the server.
+Owner ids in `api_requests` are stored as `sha256(user id + OBS_SALT)`, never raw.
+
+**Privacy rules (hard):**
+- The dashboard shows aggregates only — no names, profile labels, emails,
+  profile JSON, ingredients, per-user product names, photos, audio or free text
+  ever appear in an admin response.
+- Any group with fewer than 5 households is shown as "<5" (k-anonymity),
+  including cohort cells and funnel steps.
+- `api_errors` stores route, HTTP status, an error code and a short fixed
+  message. Never request bodies, headers, tokens or model prompts.
+- The header shows the badge "Aggregates only · no names, no profile details".
+
+**Access:** `/api/admin/*` requires a signed-in user whose
+`app_metadata.role` is `admin` (anonymous can never be admin) and every call
+is written to `admin_audit` (admin id, route, time).
+
+**Retention:** observability rows (`api_requests`, `api_errors`,
+`admin_audit`, `events`) older than 90 days are deleted daily by `obs_prune()`.
+
+Run `supabase/migrations/0012_admin_observability.sql` before deploying.

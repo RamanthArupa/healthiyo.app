@@ -16,6 +16,7 @@ import { evaluateFood } from '../shared/foodVerdict';
 import { buildHousehold } from '../shared/household';
 import { scanRef, labelScanRef } from '../shared/credits';
 import { creditsBalanceFor, gateFor, loadProfiles, refAlreadyPaid, saveScans } from './scan';
+import { recordGateOutcome } from './observability';
 
 const baseURL = process.env.LLM_BASE_URL;
 const apiKey = process.env.LLM_API_KEY;
@@ -257,6 +258,8 @@ export const labelRead: RequestHandler = async (req, res) => {
       });
       const anyRed = household?.cards.some((c) => c.verdict.status === 'red') ?? false;
       gate = await gateFor(ownerId, labelScanRef(barcode, label.food.name), anyRed);
+      if (!gate.unlocked) recordGateOutcome(ownerId, 'locked');
+      else if (anyRed) recordGateOutcome(ownerId, 'free_red');
       if (gate.unlocked && household) {
         await saveScans(
           ownerId,

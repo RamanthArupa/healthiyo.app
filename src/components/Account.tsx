@@ -18,6 +18,7 @@ import { isStandalone } from '../lib/install';
 import { useBackLayer } from '../lib/useBackLayer';
 import { getPreferredVoiceName, isMuted, listEnglishVoices, setMuted, setPreferredVoiceName, speakSample } from '../lib/speech';
 import { showToast } from '../lib/toast';
+import { logEvent } from '../lib/appEvents';
 import BackButton from './BackButton';
 import PageHeader from './ui/PageHeader';
 import Sheet from './Sheet';
@@ -600,6 +601,7 @@ export default function Account({
       setPendingCode(null);
       setCodeInput('');
       setView(null);
+      void logEvent('account_saved');
       showToast(mode === 'save' ? 'Account saved' : `Signed in as ${maskEmail(addr)}`);
       onAccountSwitched();
     } catch (err) {

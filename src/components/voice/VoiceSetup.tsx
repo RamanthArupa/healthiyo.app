@@ -42,6 +42,7 @@ import {
 } from '../../../shared/voice';
 import { api } from '../../lib/supabase';
 import { createProfile } from '../../lib/profiles';
+import { logEvent } from '../../lib/appEvents';
 import { blobToBase64, encodeWav, resampleTo16k, rmsLevel } from '../../lib/audio';
 import { browserSpeechAvailable, cancel as cancelSpeech, listenWithBrowser, speak } from '../../lib/speech';
 import { useBackLayer } from '../../lib/useBackLayer';
@@ -600,6 +601,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap, extraNickn
         out.push({ label, data: norm.data });
       }
       savedRef.current = true;
+      void logEvent('voice_setup_saved');
       onDone(out);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save, please try again.');
@@ -870,6 +872,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap, extraNickn
         {phase === 'start' && (
           <StartStep
             onStart={() => {
+              void logEvent('voice_setup_started');
               setSession(startVoiceSession());
               setPersons([blankPerson()]);
               setQuestionIndex(0);

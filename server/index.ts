@@ -13,6 +13,8 @@ import { scanBarcode, creditsBalance } from './scan';
 import { swapsForBarcode, markSwapTaken } from './swaps';
 import { deleteAccount, exportAccount, deleteScan, deleteReaction, clearHistory } from './account';
 import { exportPdf, exportLink } from './pdf';
+import { requireAdmin, adminDashboard, adminExportCsv } from './admin';
+import { logApiRequests, startObservabilityJobs } from './observability';
 import { createOrder, verifyPayment, razorpayWebhook } from './payments';
 import { listMenus, createMenu, addDish, publishMenu, deleteMenu, publicMenu, unlockMenu } from './menus';
 import { limiters, rateLimit, rateLimitIP } from './rateLimit';
@@ -61,6 +63,9 @@ app.set('trust proxy', 1);
 app.post('/api/webhooks/razorpay', express.raw({ type: '*/*' }), razorpayWebhook);
 app.use(express.json({ limit: '12mb' }));
 
+// Observability: every /api call (not the webhook) is logged with a hashed owner.
+app.use('/api', logApiRequests);
+
 app.get('/api/hello', requireUser, (_req, res) => {
   res.json({ message: 'Hello from Healthiyo', userId: res.locals.userId });
 });
@@ -88,6 +93,10 @@ const exportPdfGuard: RequestHandler = (req, res, next) => {
 };
 app.get('/api/account/export.pdf', exportPdfGuard, exportPdf);
 app.post('/api/account/export-link', requireUser, rateLimit(limiters.accountExport), exportLink);
+
+// Admin observability (aggregates only, audited, service-role reads).
+app.get('/api/admin/dashboard', requireUser, requireAdmin, adminDashboard);
+app.get('/api/admin/export.csv', requireUser, requireAdmin, adminExportCsv);
 app.delete('/api/account', requireUser, rateLimit(limiters.accountDelete), deleteAccount);
 app.delete('/api/scans/:id', requireUser, rateLimit(limiters.lookup), deleteScan);
 app.delete('/api/reactions/:id', requireUser, rateLimit(limiters.lookup), deleteReaction);
@@ -257,6 +266,7 @@ if (fs.existsSync(distDir)) {
 }
 
 app.listen(PORT, () => {
+  startObservabilityJobs();
   console.log(`Healthiyo listening on http://localhost:${PORT}`);
   // Gives the seeded demo menu its version-1 snapshot if it has none yet.
   void ensureDemoMenuSnapshot().catch((err) => console.error('Demo menu snapshot failed', err));

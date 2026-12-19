@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { logEvent } from './appEvents';
 import { emptyProfileData, normalizeProfileData, type ProfileData } from '../../shared/profile';
 
 export interface ProfileRow {
@@ -26,6 +27,7 @@ export async function listProfiles(): Promise<ProfileRow[]> {
 export async function createProfile(label: string, data: ProfileData, isSelf = false): Promise<string> {
   const { data: row, error } = await client().from('profiles').insert({ label, data, is_self: isSelf }).select('id').single();
   if (error) throw error;
+  void logEvent('profile_created');
   return String((row as { id: string }).id);
 }
 

@@ -3,6 +3,7 @@ import { evaluateFood, type FoodVerdict } from '../shared/foodVerdict';
 import { evaluateCosmetic, type CosmeticVerdict } from '../shared/cosmeticsVerdict';
 import { buildHousehold, type HouseholdView } from '../shared/household';
 import { decideScanGate, scanRef, type GateDecision, type ScanGateResult } from '../shared/credits';
+import { recordFirstScanIfFirst, recordGateOutcome } from './observability';
 import { normalizeProfileData, type ProfileData } from '../shared/profile';
 import type { ProductResult, ProductSource } from '../shared/product';
 import { admin } from './supabaseAdmin';
@@ -73,6 +74,8 @@ export async function saveScans(
   cards: { profileId: string; verdict: AnyVerdict }[],
 ): Promise<void> {
   if (!admin || cards.length === 0) return;
+  // Written by the server, once per household, before the rows go in.
+  await recordFirstScanIfFirst(ownerId);
   const rows = cards.map((c) => ({
     owner_id: ownerId,
     profile_id: c.profileId,
@@ -114,6 +117,9 @@ export const scanBarcode: RequestHandler = async (req, res) => {
     const view = evaluateForProfiles(product, profiles);
     const anyRed = view?.cards.some((c) => c.verdict.status === 'red') ?? false;
     const gate = await gateFor(ownerId, scanRef(product.barcode), anyRed);
+
+    if (!gate.unlocked) recordGateOutcome(ownerId, 'locked');
+    else if (anyRed) recordGateOutcome(ownerId, 'free_red');
 
     if (gate.unlocked && view) {
       await saveScans(ownerId, { barcode: product.barcode, source: product.source, product }, view.cards);

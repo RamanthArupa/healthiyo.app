@@ -20,6 +20,7 @@ import { nav } from './lib/nav';
 import { TABS, goBuyCreditsTarget, initialTabFor, tabShouldRender, type Tab } from './lib/tabs';
 import { recordAuthError } from './lib/authLog';
 import { showToast } from './lib/toast';
+import { logAppOpenOnce } from './lib/appEvents';
 import { isSpeaking } from './lib/speech';
 import { useBackLayer } from './lib/useBackLayer';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
@@ -170,6 +171,8 @@ export default function App() {
     const t = window.setInterval(() => setBannerTick((n) => n + 1), 800);
     return () => window.clearInterval(t);
   }, [updateReady, updateHidden]);
+
+  logAppOpenOnce();
 
   // Offline banner.
   useEffect(() => {

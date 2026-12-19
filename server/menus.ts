@@ -12,6 +12,7 @@ import {
   type MenuUnlockResult,
 } from '../shared/menuCheck';
 import { admin } from './supabaseAdmin';
+import { recordGateOutcome } from './observability';
 import { latestSnapshot, publishSnapshot } from './menuProviders';
 
 /** Event menus expire 14 days after the event; standing/cycle menus expire after valid_to (null = never). */
@@ -294,6 +295,7 @@ export const unlockMenu: RequestHandler = async (req, res) => {
       res.status(404).json({ error: 'Menu not found' });
       return;
     }
+    recordGateOutcome(ownerId, 'qr_menu');
     const { data, error: gateError } = await admin.rpc('menu_unlock_gate', {
       p_owner: ownerId,
       p_menu: menu.id,
