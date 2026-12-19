@@ -52,7 +52,7 @@ INCI ingredient list only.
 - Strictness order: mismatch, no data, red, can't verify, amber, green.
 - The headline names the strictest person; on a tie it names the first profile; if everyone has the same verdict it says "everyone".
 - A chip per person shows their colour and opens that person's card.
-- A swap qualifies only if nobody gets red or can't-verify and nobody ends up worse off.
+- A swap qualifies only if nobody gets red or can't-verify and nobody ends up worse off. Swaps are the most popular products in the scanned product's category (same database), ranked by the household's strictest verdict and how many people improve; a swap that improves nobody is dropped. Swaps are blocked when anyone's verdict is can't verify.
 
 ### Event menus
 
@@ -80,7 +80,7 @@ Copy `.env.example` to `.env` and fill in:
 - Supabase: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`
 - Models: `LLM_BASE_URL`, `LLM_API_KEY`, `MODEL_LABEL`, `MODEL_LABEL_ESCALATE`, `MODEL_ONBOARDING`
 - Payments: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `PAY_CURRENCY`
-- Other: `OFF_USER_AGENT`, `SPONSORED_ENABLED` (off — reserved for sponsored swap placements)
+- Other: `OFF_USER_AGENT`, `SPONSORED_ENABLED` (off — sponsored swap placements), `SPONSORED_BARCODES` (comma-separated barcodes tagged Sponsored and moved ahead of equal-rank swaps when enabled; never affects qualification)
 - Browser: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`
 
 No secrets are committed.

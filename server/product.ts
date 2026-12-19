@@ -6,6 +6,7 @@ const USER_AGENT =
   process.env.OFF_USER_AGENT || 'Healthiyo/0.1 (https://github.com/RamanthArupa/healthiyo.app)';
 
 const OFF_FIELDS = [
+  'code',
   'product_name',
   'brands',
   'nutriments',
@@ -21,7 +22,7 @@ const OFF_FIELDS = [
   'image_front_small_url',
 ].join(',');
 
-const OBF_FIELDS = ['product_name', 'brands', 'ingredients_text', 'image_front_small_url'].join(',');
+const OBF_FIELDS = ['code', 'product_name', 'brands', 'ingredients_text', 'image_front_small_url', 'categories_tags'].join(',');
 
 type OffProduct = Record<string, unknown>;
 
@@ -42,6 +43,10 @@ function num(v: unknown): number | undefined {
 
 function str(v: unknown): string | null {
   return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
+function tagList(v: unknown): string[] | null {
+  return Array.isArray(v) && v.every((t) => typeof t === 'string') && v.length > 0 ? (v as string[]) : null;
 }
 
 function decodeTags(tags: unknown): string {
@@ -105,6 +110,7 @@ export function mapFood(barcode: string, p: OffProduct): ProductResult {
     kind: 'food',
     imageUrl: str(p.image_front_small_url),
     ingredients,
+    categories: tagList(p.categories_tags),
     food,
   };
 }
@@ -118,6 +124,7 @@ function mapCosmetic(barcode: string, p: OffProduct): ProductResult {
     kind: 'cosmetic',
     imageUrl: str(p.image_front_small_url),
     ingredients: str(p.ingredients_text),
+    categories: tagList(p.categories_tags),
   };
 }
 
@@ -134,6 +141,30 @@ export async function lookupProduct(barcode: string): Promise<ProductResult | nu
     throw new Error('Product database is unreachable');
   }
   return null;
+}
+
+/** Most popular products in a category tag, mapped the same way as a barcode lookup. */
+export async function searchProducts(category: string, kind: 'food' | 'cosmetic'): Promise<ProductResult[]> {
+  const host = kind === 'food' ? 'world.openfoodfacts.org' : 'world.openbeautyfacts.org';
+  const fields = kind === 'food' ? OFF_FIELDS : OBF_FIELDS;
+  const url = `https://${host}/api/v2/search?categories_tags=${encodeURIComponent(category)}&fields=${fields}&page_size=48&sort_by=popularity_key`;
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as { products?: OffProduct[] };
+    const out: ProductResult[] = [];
+    for (const p of json.products ?? []) {
+      const code = str(p.code);
+      if (!code || !str(p.product_name)) continue;
+      out.push(kind === 'food' ? mapFood(code, p) : mapCosmetic(code, p));
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 export const productLookup: RequestHandler = async (req, res) => {

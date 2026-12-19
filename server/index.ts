@@ -8,6 +8,7 @@ import { onboardingFollowUps } from './onboarding';
 import { productLookup } from './product';
 import { labelRead } from './label';
 import { scanBarcode, creditsBalance } from './scan';
+import { swapsForBarcode } from './swaps';
 import { createOrder, verifyPayment, razorpayWebhook } from './payments';
 import { listMenus, createMenu, addDish, publishMenu, deleteMenu, publicMenu, unlockMenu } from './menus';
 import { limiters, rateLimit } from './rateLimit';
@@ -62,6 +63,8 @@ app.post('/api/onboarding/followups', requireUser, rateLimit(limiters.onboarding
 app.get('/api/product/:barcode', requireUser, rateLimit(limiters.lookup), productLookup);
 
 app.post('/api/scan', requireUser, rateLimit(limiters.lookup), scanBarcode);
+
+app.get('/api/swaps/:barcode', requireUser, rateLimit(limiters.lookup), swapsForBarcode);
 
 app.get('/api/credits', requireUser, creditsBalance);
 

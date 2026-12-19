@@ -35,9 +35,11 @@ services:
         value: USD
       - key: OFF_USER_AGENT
         sync: false
-      # Sponsored swap placements are off until the swaps engine lands
+      # Sponsored swap placements: reorders an equal-rank qualified candidate only
       - key: SPONSORED_ENABLED
         value: "false"
+      - key: SPONSORED_BARCODES
+        sync: false
       # Browser build-time vars (baked into the PWA by Vite)
       - key: VITE_SUPABASE_URL
         sync: false

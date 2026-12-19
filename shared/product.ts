@@ -11,6 +11,8 @@ export interface ProductResult {
   imageUrl?: string | null;
   /** Ingredients text: food ingredients or cosmetic INCI list. */
   ingredients: string | null;
+  /** Category tags (general to specific), used to source swap candidates. */
+  categories?: string[] | null;
   /** Present when kind is food. */
   food?: FoodProduct;
 }
