@@ -46,6 +46,8 @@ export default defineConfig({
       workbox: {
         // Precache the app shell; the service worker must never answer or cache /api calls.
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+        // The pitch deck is a static file, not part of the app shell.
+        globIgnores: ['demo/**'],
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [],
       },
