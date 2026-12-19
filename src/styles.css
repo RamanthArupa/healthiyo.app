@@ -516,12 +516,6 @@ textarea {
   cursor: pointer;
 }
 
-.speak-toggle {
-  margin: 0;
-  font-weight: 400;
-  font-size: 0.9rem;
-}
-
 .attribution {
   color: var(--muted);
   font-size: 0.78rem;
@@ -1506,5 +1500,202 @@ textarea {
   .burst,
   .tab-wipe {
     display: none;
+  }
+}
+
+/* --- Voice bar and orb --------------------------------------------------- */
+
+.voice-bar {
+  position: fixed;
+  bottom: calc(56px + env(safe-area-inset-bottom));
+  left: 0;
+  right: 0;
+  max-width: 560px;
+  margin: 0 auto;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--card);
+  border-top: 1px solid var(--line);
+  box-shadow: 0 -6px 20px rgba(14, 27, 46, 0.08);
+}
+
+.voice-spacer {
+  height: 76px;
+}
+
+.voice-orb-wrap {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.orb-bump {
+  display: inline-flex;
+  flex: none;
+}
+
+.voice-orb {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #9fd8ff 0%, var(--blue) 55%, var(--brand-green) 100%);
+  box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.45), 0 4px 12px rgba(0, 107, 221, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+
+.voice-orb.state-muted {
+  background: #c5d0dd;
+  box-shadow: none;
+  color: #4a5a70;
+}
+
+.voice-orb.state-listening {
+  background: radial-gradient(circle at 35% 30%, #b6f0b9 0%, var(--brand-green) 55%, var(--blue) 100%);
+}
+
+.orb-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--blue);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.orb-ring.inward {
+  border-color: var(--brand-green);
+}
+
+.voice-caption {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.35;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.voice-caption .current {
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.voice-btn {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  flex: none;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .voice-orb.state-idle {
+    animation: orb-breathe 4s ease-in-out infinite;
+  }
+
+  @keyframes orb-breathe {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.04);
+    }
+  }
+
+  .voice-orb.state-speaking {
+    animation: orb-pulse 0.7s ease-in-out infinite;
+  }
+
+  @keyframes orb-pulse {
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.07);
+    }
+  }
+
+  .voice-orb.state-listening {
+    transform: scale(calc(1 + 0.12 * var(--orb-level, 0)));
+    transition: transform 120ms linear;
+  }
+
+  .orb-ring {
+    animation: orb-ripple 1.2s ease-out infinite;
+  }
+
+  .orb-ring:nth-of-type(2) {
+    animation-delay: 0.4s;
+  }
+
+  .orb-ring:nth-of-type(3) {
+    animation-delay: 0.8s;
+  }
+
+  @keyframes orb-ripple {
+    0% {
+      transform: scale(1);
+      opacity: 0.55;
+    }
+    100% {
+      transform: scale(1.9);
+      opacity: 0;
+    }
+  }
+
+  .orb-ring.inward {
+    animation: orb-ripple-in 1.2s ease-out infinite;
+  }
+
+  @keyframes orb-ripple-in {
+    0% {
+      transform: scale(1.9);
+      opacity: 0;
+    }
+    50% {
+      opacity: 0.5;
+    }
+    100% {
+      transform: scale(1);
+      opacity: 0;
+    }
+  }
+
+  .orb-bump {
+    animation: orb-bump 150ms ease-out;
+  }
+
+  @keyframes orb-bump {
+    0% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.05);
+    }
+    100% {
+      transform: scale(1);
+    }
   }
 }

@@ -13,6 +13,8 @@ import { readBarcodeFromImage } from '../lib/barcode';
 import LabelScan from './LabelScan';
 import StatusIcon from './StatusIcon';
 import Sparkle from './Sparkle';
+import VoiceBar from './VoiceBar';
+import { unlockSpeech } from '../lib/speech';
 import Burst from './Burst';
 
 type AnyVerdict = FoodVerdict | CosmeticVerdict;
@@ -55,8 +57,6 @@ interface SwapList {
   reason?: string;
 }
 
-const SPEAK_KEY = 'healthiyo.speak';
-
 const NUTRIENT_NAMES: Record<string, string> = {
   fat: 'Fat',
   saturates: 'Saturates',
@@ -70,14 +70,6 @@ const GATE_LINE: Record<string, string> = {
   free_red: 'Free — red results are never hidden',
 };
 
-function speakHeadline(text: string) {
-  if (!('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = 'en-GB';
-  window.speechSynthesis.speak(utterance);
-}
-
 export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits }: Props) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,7 +82,6 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const [swapsBusy, setSwapsBusy] = useState(false);
   const [swapsError, setSwapsError] = useState('');
   const [cameraOn, setCameraOn] = useState(false);
-  const [speakOn, setSpeakOn] = useState(() => localStorage.getItem(SPEAK_KEY) !== 'off');
   const [labelMode, setLabelMode] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -110,13 +101,6 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   }, []);
 
   useEffect(() => stopCamera, [stopCamera]);
-
-  const toggleSpeak = () => {
-    const next = !speakOn;
-    setSpeakOn(next);
-    localStorage.setItem(SPEAK_KEY, next ? 'on' : 'off');
-    if (!next) window.speechSynthesis?.cancel();
-  };
 
   const lookup = useCallback(
     async (rawCode: string) => {
@@ -154,9 +138,6 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         onCredits(body.gate.balance);
         if (body.gate.unlocked && body.household) {
           window.dispatchEvent(new CustomEvent('healthiyo:verdict'));
-          if (speakOn) {
-            speakHeadline(`${body.household.headline}. ${body.household.strictest.reason}`);
-          }
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -165,7 +146,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         setBusy(false);
       }
     },
-    [onCredits, speakOn],
+    [onCredits],
   );
 
   const loadSwaps = useCallback(async () => {
@@ -226,6 +207,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   };
 
   const onPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    unlockSpeech();
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -286,10 +268,6 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       <div className="card">
         <div className="section-head">
           <h2>Scan</h2>
-          <label className="check-row speak-toggle">
-            <input type="checkbox" checked={speakOn} onChange={toggleSpeak} />
-            Read aloud
-          </label>
         </div>
 
         {cameraOn ? (
@@ -302,7 +280,14 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           </div>
         ) : (
           <div className="inline-row">
-            <button type="button" onClick={() => void startCamera()} disabled={busy}>
+            <button
+              type="button"
+              onClick={() => {
+                unlockSpeech();
+                void startCamera();
+              }}
+              disabled={busy}
+            >
               Scan with camera
             </button>
             <label className="secondary btn-file">
@@ -319,16 +304,35 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void lookup(typed);
+              if (e.key === 'Enter') {
+                unlockSpeech();
+                void lookup(typed);
+              }
             }}
           />
-          <button type="button" className="secondary" onClick={() => void lookup(typed)} disabled={busy}>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              unlockSpeech();
+              void lookup(typed);
+            }}
+            disabled={busy}
+          >
             Go
           </button>
         </div>
 
         <div className="inline-row">
-          <button type="button" className="secondary" onClick={() => setLabelMode(true)} disabled={busy}>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => {
+              unlockSpeech();
+              setLabelMode(true);
+            }}
+            disabled={busy}
+          >
             Photograph the label
           </button>
         </div>
@@ -537,6 +541,13 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             <p className="hint">Add a profile on the Profiles tab to see a household verdict.</p>
           )}
         </article>
+      )}
+
+      {result?.gate.unlocked && household && (
+        <>
+          <VoiceBar key={resultSeq} text={`${household.headline}. ${household.strictest.reason}`} />
+          <div className="voice-spacer" aria-hidden="true" />
+        </>
       )}
     </section>
   );

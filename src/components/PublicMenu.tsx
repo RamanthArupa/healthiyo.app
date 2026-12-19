@@ -6,6 +6,7 @@ import type { ProfileRow } from '../lib/profiles';
 import { fetchPublicMenu, unlockMenu } from '../lib/menus';
 import StatusIcon from './StatusIcon';
 import Sparkle from './Sparkle';
+import { unlockSpeech } from '../lib/speech';
 
 interface Props {
   slug: string;
@@ -53,6 +54,7 @@ export default function PublicMenu({ slug, profiles }: Props) {
   }, [menu]);
 
   const check = async () => {
+    unlockSpeech();
     setError('');
     setBusy(true);
     try {
