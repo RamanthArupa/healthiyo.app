@@ -1,23 +1,49 @@
-import { useState } from 'react';
+// Account tab, laid out as a settings screen: grouped rows, sub-screens with
+// back arrows, sheets for save / sign-in / sign-out / buy / clear history.
+// Sign-in, delete, export and payment logic are unchanged.
+
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { PACKS } from '../../shared/credits';
+import { PACKS, creditReasonWords } from '../../shared/credits';
 import { isIdentityTakenError } from '../../shared/auth';
+import { clearHistoryApi } from '../lib/reactions';
+import { listMenus } from '../lib/menus';
 import { deleteAccountApi, downloadExport } from '../lib/account';
+import { signOutFlowFor } from '../lib/accountUi';
 import { isStandalone } from '../lib/install';
-import { useBackLayer } from '../lib/useBackLayer';
+import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
+import { getPreferredVoiceName, isMuted, listEnglishVoices, setMuted, setPreferredVoiceName, speakSample } from '../lib/speech';
 import BackButton from './BackButton';
 import { api, ensureUser, supabase } from '../lib/supabase';
 
 interface Props {
   user: User | null;
   credits: number | null;
+  profilesCount: number;
   onCreditsChanged: () => void;
   onAccountSwitched: () => void;
+  onGoProfiles: () => void;
+  onVoiceSetup: () => void;
+  onHistoryCleared: () => void;
   onShowInstall: () => void;
   onShowRouting: () => void;
   onShowComingSoon: () => void;
   onShowMenus: () => void;
 }
+
+type View =
+  | null
+  | 'credit-history'
+  | 'voice'
+  | 'verdicts'
+  | 'sources'
+  | 'save'
+  | 'signin'
+  | 'signout'
+  | 'buy'
+  | 'clear-history';
+
+const SHEETS = new Set<View>(['save', 'signin', 'signout', 'buy', 'clear-history']);
 
 function loadRazorpay(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -34,7 +60,244 @@ function loadRazorpay(): Promise<void> {
   });
 }
 
-export default function Account({ user, credits, onCreditsChanged, onAccountSwitched, onShowInstall, onShowRouting, onShowComingSoon, onShowMenus }: Props) {
+function Icon({ children }: { children: ReactNode }) {
+  return (
+    <span className="settings-icon" aria-hidden="true">
+      {children}
+    </span>
+  );
+}
+
+function Chevron() {
+  return (
+    <svg className="settings-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <path d="M9 5l7 7-7 7" />
+    </svg>
+  );
+}
+
+interface RowProps {
+  icon?: ReactNode;
+  title: string;
+  subtitle?: string;
+  value?: string;
+  onClick?: () => void;
+  href?: string;
+  disabled?: boolean;
+  danger?: boolean;
+}
+
+function Row({ icon, title, subtitle, value, onClick, href, disabled, danger }: RowProps) {
+  const body = (
+    <>
+      {icon && <Icon>{icon}</Icon>}
+      <span className="settings-row-text">
+        <span className={`settings-row-title${danger ? ' settings-row-danger' : ''}`}>{title}</span>
+        {subtitle && <span className="settings-row-sub">{subtitle}</span>}
+      </span>
+      {value && <span className="settings-row-value">{value}</span>}
+      {onClick && !disabled && <Chevron />}
+    </>
+  );
+  if (href && !disabled) {
+    return (
+      <a className="settings-row" href={href}>
+        {body}
+      </a>
+    );
+  }
+  return (
+    <button type="button" className="settings-row" onClick={onClick} disabled={disabled}>
+      {body}
+    </button>
+  );
+}
+
+function SwitchRow({ icon, title, subtitle, checked, onChange }: { icon?: ReactNode; title: string; subtitle?: string; checked: boolean; onChange: () => void }) {
+  return (
+    <div className="settings-row settings-row-static">
+      {icon && <Icon>{icon}</Icon>}
+      <span className="settings-row-text">
+        <span className="settings-row-title">{title}</span>
+        {subtitle && <span className="settings-row-sub">{subtitle}</span>}
+      </span>
+      <button type="button" role="switch" aria-checked={checked} aria-label={title} className={`switch${checked ? ' on' : ''}`} onClick={onChange}>
+        <span className="switch-knob" />
+      </button>
+    </div>
+  );
+}
+
+function Group({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div className="settings-group">
+      {title && <p className="settings-group-title">{title}</p>}
+      <div className="settings-card">{children}</div>
+    </div>
+  );
+}
+
+// --- Sub-screens -----------------------------------------------------------
+
+interface LedgerRow {
+  id: number;
+  delta: number;
+  reason: string;
+  ref: string;
+  created_at: string;
+}
+
+function CreditHistoryScreen() {
+  const [rows, setRows] = useState<LedgerRow[] | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!supabase) {
+      setError('Could not load your credit history.');
+      return;
+    }
+    supabase
+      .from('credit_ledger')
+      .select('id, delta, reason, ref, created_at')
+      .order('created_at', { ascending: false })
+      .limit(200)
+      .then(({ data, error: err }) => {
+        if (err) setError('Could not load your credit history.');
+        else setRows((data ?? []) as LedgerRow[]);
+      });
+  }, []);
+
+  return (
+    <div className="settings-sub">
+      <h1 className="settings-sub-title">Credit history</h1>
+      {error && <p className="error" role="alert">{error}</p>}
+      {rows === null && !error && <p className="hint">Loading…</p>}
+      {rows && rows.length === 0 && <p className="hint">No credit activity yet.</p>}
+      {rows && rows.length > 0 && (
+        <div className="settings-card">
+          {rows.map((r) => (
+            <div key={r.id} className="settings-row settings-row-static">
+              <span className="settings-row-text">
+                <span className="settings-row-title">{creditReasonWords(r.reason)}</span>
+                <span className="settings-row-sub">{new Date(r.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+              </span>
+              <span className={`settings-row-value settings-delta${r.delta > 0 ? ' positive' : ''}`}>
+                {r.delta > 0 ? '+' : ''}
+                {r.delta}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VoiceScreen() {
+  const [voices, setVoices] = useState<{ name: string; lang: string }[]>(() => listEnglishVoices());
+  const [selected, setSelected] = useState<string | null>(() => getPreferredVoiceName());
+
+  useEffect(() => {
+    const s = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
+    if (!s) return;
+    const refresh = () => setVoices(listEnglishVoices());
+    refresh();
+    s.addEventListener?.('voiceschanged', refresh);
+    return () => s.removeEventListener?.('voiceschanged', refresh);
+  }, []);
+
+  const langLabel = (lang: string) => (lang.toLowerCase() === 'en-gb' ? 'English (UK)' : lang.toLowerCase() === 'en-us' ? 'English (US)' : 'English (India)');
+
+  return (
+    <div className="settings-sub">
+      <h1 className="settings-sub-title">Voice</h1>
+      <p className="hint">Pick the English voice that reads verdicts aloud.</p>
+      {voices.length === 0 && <p className="hint">No English voices were found on this device.</p>}
+      {voices.length > 0 && (
+        <div className="settings-card">
+          {voices.map((v) => (
+            <div key={v.name} className="settings-row settings-row-static">
+              <button
+                type="button"
+                className="settings-row-main"
+                aria-pressed={selected === v.name}
+                onClick={() => {
+                  setSelected(v.name);
+                  setPreferredVoiceName(v.name);
+                }}
+              >
+                <span className="settings-row-text">
+                  <span className="settings-row-title">{v.name}</span>
+                  <span className="settings-row-sub">{langLabel(v.lang)}</span>
+                </span>
+                {selected === v.name && <span className="settings-check" aria-hidden="true">✓</span>}
+              </button>
+              <button type="button" className="link-btn" onClick={() => speakSample('Hello, this is how I will read your verdicts.', v.name)}>
+                Play sample
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VerdictsScreen() {
+  return (
+    <div className="settings-sub">
+      <h1 className="settings-sub-title">How verdicts work</h1>
+      <div className="card">
+        <p>
+          <strong className="status-red">Red</strong> — a declared allergen or an allergen word in the ingredients, a confirmed trigger, a diet clash, a pregnancy or child rule, or a nutrient above the red line for this person.
+        </p>
+        <p>
+          <strong className="status-amber">Amber</strong> — a may-contain line, a suspected trigger, two or more smaller findings, or one nutrient the profile cares about above the amber line.
+        </p>
+        <p>
+          <strong className="status-green">Green</strong> — nothing above was found for this person. Green is never shown when the allergen panel can't be verified.
+        </p>
+        <p className="hint">
+          Kitchens share surfaces and oil, so cross-contact is always possible. Healthiyo is not medical advice — read the pack and ask a doctor.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function SourcesScreen() {
+  return (
+    <div className="settings-sub">
+      <h1 className="settings-sub-title">Data sources</h1>
+      <div className="card">
+        <p>Product data comes from Open Food Facts and Open Beauty Facts, available under the Open Database License (ODbL).</p>
+        <p className="hint">
+          <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noreferrer">
+            opendatacommons.org/licenses/odbl/1-0
+          </a>
+        </p>
+        <p className="hint">Verdicts are computed on this device or our server by fixed rules; models never decide a verdict.</p>
+      </div>
+    </div>
+  );
+}
+
+// --- Main component ----------------------------------------------------------
+
+export default function Account({
+  user,
+  credits,
+  profilesCount,
+  onCreditsChanged,
+  onAccountSwitched,
+  onGoProfiles,
+  onVoiceSetup,
+  onHistoryCleared,
+  onShowInstall,
+  onShowRouting,
+  onShowComingSoon,
+  onShowMenus,
+}: Props) {
   const [email, setEmail] = useState('');
   const [signInEmail, setSignInEmail] = useState('');
   const [message, setMessage] = useState('');
@@ -42,18 +305,54 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteWord, setDeleteWord] = useState('');
-  const closeConfirmDelete = useBackLayer({
-    id: 'delete-account',
-    kind: 'dialog',
-    active: confirmDelete,
-    onClose: () => {
-      setConfirmDelete(false);
-      setDeleteWord('');
-      setError('');
-    },
-  });
+  const [view, setView] = useState<View>(null);
+  const [menusCount, setMenusCount] = useState<number | null>(null);
+  const [speakOn, setSpeakOn] = useState(() => !isMuted());
+  const [voiceLabel, setVoiceLabel] = useState<string>(() => getPreferredVoiceName() ?? 'System English');
+  const [installed] = useState(() => isStandalone());
 
   const anonymous = user?.is_anonymous === true;
+  const emailAddr = user?.email ?? '';
+
+  const closeView = useCallback(() => setView(null), []);
+  const closeDelete = useCallback(() => {
+    setConfirmDelete(false);
+    setDeleteWord('');
+    setError('');
+  }, []);
+
+  // One layer per view so the back arrow / browser Back closes only the open one.
+  const layerProps = (v: Exclude<View, null>) => ({
+    id: `account-${v}`,
+    kind: SHEETS.has(v) ? ('sheet' as const) : ('screen' as const),
+    active: view === v,
+    onClose: closeView,
+  });
+  const closers: Record<Exclude<View, null>, () => void> = {
+    'credit-history': useBackLayer(layerProps('credit-history')),
+    voice: useBackLayer(layerProps('voice')),
+    verdicts: useBackLayer(layerProps('verdicts')),
+    sources: useBackLayer(layerProps('sources')),
+    save: useBackLayer(layerProps('save')),
+    signin: useBackLayer(layerProps('signin')),
+    signout: useBackLayer(layerProps('signout')),
+    buy: useBackLayer(layerProps('buy')),
+    'clear-history': useBackLayer(layerProps('clear-history')),
+  };
+  const closeActive = view ? closers[view] : closeView;
+  const closeConfirmDelete = useBackLayer({ id: 'delete-account', kind: 'dialog', active: confirmDelete, onClose: closeDelete });
+  const swipe = useSwipeDown(closeActive);
+
+  // Event menus count for saved accounts.
+  useEffect(() => {
+    if (anonymous) {
+      setMenusCount(null);
+      return;
+    }
+    listMenus()
+      .then((menus) => setMenusCount(menus.length))
+      .catch(() => setMenusCount(null));
+  }, [anonymous]);
 
   const authErrorText = (err: unknown) =>
     isIdentityTakenError(err)
@@ -138,6 +437,7 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
       const { error: err } = await supabase.auth.signOut();
       if (err) throw err;
       await ensureUser();
+      closeView();
       onAccountSwitched();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -154,6 +454,21 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
       await downloadExport();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearHistory = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      await clearHistoryApi();
+      onHistoryCleared();
+      closeView();
+      setMessage('History cleared.');
+    } catch {
+      setError('Could not clear your history.');
     } finally {
       setBusy(false);
     }
@@ -202,6 +517,7 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
             if (!verify.ok) throw new Error(verified.error ?? 'Payment verification failed');
             setMessage(`Payment received — ${body.pack.credits} credits added. Balance: ${verified.balance}`);
             onCreditsChanged();
+            closeView();
           } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
           }
@@ -215,6 +531,22 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
       setBusy(false);
     }
   };
+
+  const toggleSpeak = () => {
+    const next = !speakOn;
+    setSpeakOn(next);
+    setMuted(!next);
+  };
+
+  const openVoice = () => {
+    setVoiceLabel(getPreferredVoiceName() ?? 'System English');
+    setView('voice');
+  };
+
+  const provider = (user?.app_metadata as { provider?: string } | undefined)?.provider;
+  const signedInWithGoogle = provider === 'google' || Boolean(user?.identities?.some((i) => i.provider === 'google' && user?.app_metadata?.provider === 'google'));
+  const signOutFlow = signOutFlowFor(anonymous);
+  const supportEmail = (import.meta.env.VITE_SUPPORT_EMAIL as string | undefined) || 'hello@healthiyo.com';
 
   if (confirmDelete) {
     return (
@@ -239,18 +571,8 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
           Type DELETE to confirm
         </label>
         <div className="inline-row">
-          <input
-            id="delete-confirm"
-            value={deleteWord}
-            autoComplete="off"
-            onChange={(e) => setDeleteWord(e.target.value)}
-          />
-          <button
-            type="button"
-            className="danger-btn"
-            onClick={() => void confirmDeleteAccount()}
-            disabled={deleteWord !== 'DELETE' || busy}
-          >
+          <input id="delete-confirm" value={deleteWord} autoComplete="off" onChange={(e) => setDeleteWord(e.target.value)} />
+          <button type="button" className="danger-btn" onClick={() => void confirmDeleteAccount()} disabled={deleteWord !== 'DELETE' || busy}>
             Delete account
           </button>
         </div>
@@ -258,151 +580,338 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
     );
   }
 
-  return (
-    <section>
-      <div className="card">
-        <h2>{anonymous ? 'Save your account' : 'Account'}</h2>
-        {anonymous ? (
-          <>
-            <p>
-              You are using a guest account. Save it to keep your profiles, scans and credits when you come back on another
-              device — and to buy credits.
-            </p>
-            <label className="field-label" htmlFor="save-email">
-              Email
-            </label>
-            <div className="inline-row">
-              <input
-                id="save-email"
-                type="email"
-                value={email}
-                placeholder="you@example.com"
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              <button type="button" onClick={() => void sendMagicLink()} disabled={busy}>
-                Send link
-              </button>
-            </div>
-            <div className="inline-row">
-              <button type="button" className="secondary" onClick={() => void linkGoogle()} disabled={busy}>
-                Continue with Google
-              </button>
-            </div>
+  // --- Sub-screens -----------------------------------------------------------
 
-            <h3>Sign in to a saved account</h3>
-            <p className="hint">
-              This switches to your saved account on this device. The current guest's profiles, scans and credits stay with the guest.
-            </p>
-            <label className="field-label" htmlFor="signin-email">
-              Email
-            </label>
-            <div className="inline-row">
-              <input
-                id="signin-email"
-                type="email"
-                value={signInEmail}
-                placeholder="you@example.com"
-                onChange={(e) => setSignInEmail(e.target.value)}
-              />
-              <button type="button" onClick={() => void sendSignInLink()} disabled={busy}>
-                Send sign-in link
-              </button>
-            </div>
-            <div className="inline-row">
-              <button type="button" className="secondary" onClick={() => void signInGoogle()} disabled={busy}>
-                Sign in with Google
-              </button>
-            </div>
-          </>
-        ) : (
-          <>
-            <p>
-              Signed in{user?.email ? ` as ${user.email}` : ''}. Profiles, scans and credits are saved to this account.
-            </p>
-            <div className="inline-row">
-              <button type="button" className="secondary" onClick={() => void signOut()} disabled={busy}>
-                Sign out
-              </button>
-            </div>
-            <p className="hint">Signing out starts a fresh guest on this device. This account's profiles and credits stay saved.</p>
-          </>
-        )}
-        {message && <p className="hint" role="status">{message}</p>}
-        {error && <p className="error" role="alert">{error}</p>}
+  if (view === 'credit-history' || view === 'voice' || view === 'verdicts' || view === 'sources') {
+    const titles: Record<string, string> = {
+      'credit-history': 'Credit history',
+      voice: 'Voice',
+      verdicts: 'How verdicts work',
+      sources: 'Data sources',
+    };
+    return (
+      <div className="sheet settings-sub-screen">
+        <div className="sheet-head">
+          <BackButton onClick={closeActive} />
+          <span className="step-count">{titles[view]}</span>
+        </div>
+        {view === 'credit-history' && <CreditHistoryScreen />}
+        {view === 'voice' && <VoiceScreen />}
+        {view === 'verdicts' && <VerdictsScreen />}
+        {view === 'sources' && <SourcesScreen />}
       </div>
+    );
+  }
 
-      <div className="card">
-        <h2>Scan credits</h2>
-        <p className="credits-big">{credits === null ? '…' : credits} credits</p>
-        <p className="hint">Pay as you go. 1 credit = 1 household scan. No subscription. Free: 20 at sign-up, plus 5 each month.</p>
+  // --- Sheets ------------------------------------------------------------------
 
-        {anonymous && <p className="hint">Save your account first to buy credits.</p>}
+  if (view && SHEETS.has(view)) {
+    return (
+      <div className="install-backdrop" role="dialog" aria-modal="true" aria-label={view} onClick={closeActive}>
+        <section className="install-sheet settings-sheet" onClick={(e) => e.stopPropagation()} {...swipe}>
+          <div className="install-grabber" aria-hidden="true" />
 
-        <div className="pack-list">
-          {PACKS.map((pack) => (
-            <div key={pack.id} className="pack-row">
-              <div>
-                <strong>{pack.credits} scans</strong>
-                <span className="hint"> · {pack.priceLabel}</span>
+          {view === 'save' && (
+            <>
+              <h2>Save your account</h2>
+              <p className="hint">Keep your profiles, scans and credits when you come back on another device — and buy credits.</p>
+              <label className="field-label" htmlFor="save-email">
+                Email
+              </label>
+              <div className="inline-row">
+                <input id="save-email" type="email" value={email} placeholder="you@example.com" onChange={(e) => setEmail(e.target.value)} />
+                <button type="button" onClick={() => void sendMagicLink()} disabled={busy}>
+                  Send link
+                </button>
               </div>
-              <button type="button" onClick={() => void buy(pack.id)} disabled={busy || anonymous}>
-                Buy
+              <div className="inline-row">
+                <button type="button" className="secondary" onClick={() => void linkGoogle()} disabled={busy}>
+                  Continue with Google
+                </button>
+              </div>
+              <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setView('signin'); }}>
+                Already have an account? Sign in
               </button>
-            </div>
-          ))}
-        </div>
-        <p className="hint">Red results are always free, even with 0 credits.</p>
-      </div>
-
-      <div className="card">
-        <div className="inline-row">
-          {isStandalone() ? (
-            <span className="hint">Healthiyo is installed on this device.</span>
-          ) : (
-            <button type="button" className="secondary" onClick={onShowInstall}>
-              Install app
-            </button>
+            </>
           )}
-          <button type="button" className="secondary" onClick={onShowRouting}>
-            Routing panel
+
+          {view === 'signin' && (
+            <>
+              <h2>Sign in to a saved account</h2>
+              <p className="hint">This switches to your saved account on this device. The current guest's profiles, scans and credits stay with the guest.</p>
+              <label className="field-label" htmlFor="signin-email">
+                Email
+              </label>
+              <div className="inline-row">
+                <input id="signin-email" type="email" value={signInEmail} placeholder="you@example.com" onChange={(e) => setSignInEmail(e.target.value)} />
+                <button type="button" onClick={() => void sendSignInLink()} disabled={busy}>
+                  Send sign-in link
+                </button>
+              </div>
+              <div className="inline-row">
+                <button type="button" className="secondary" onClick={() => void signInGoogle()} disabled={busy}>
+                  Sign in with Google
+                </button>
+              </div>
+              <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setView('save'); }}>
+                New here? Save this guest account
+              </button>
+            </>
+          )}
+
+          {view === 'signout' && (
+            <>
+              {signOutFlow === 'confirm' ? (
+                <>
+                  <h2>Sign out of {emailAddr}?</h2>
+                  <p className="hint">A fresh guest starts on this device. This account's profiles and credits stay saved.</p>
+                  <button type="button" className="scan-primary" onClick={() => void signOut()} disabled={busy}>
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <h2>You're using a guest account</h2>
+                  <p className="hint">If you sign out, this guest's profiles, history and credits can't be opened again.</p>
+                  <button type="button" className="scan-primary" onClick={() => { setError(''); setMessage(''); setView('save'); }}>
+                    Save account first
+                  </button>
+                  <button type="button" className="danger-btn" onClick={() => void signOut()} disabled={busy}>
+                    Sign out anyway
+                  </button>
+                </>
+              )}
+              <button type="button" className="ghost-btn" onClick={closeActive}>
+                Cancel
+              </button>
+            </>
+          )}
+
+          {view === 'buy' && (
+            <>
+              <h2>Buy credits</h2>
+              <p className="hint">Pay as you go. 1 credit = 1 household scan. Red results are always free.</p>
+              {anonymous && <p className="hint">Save your account first to buy credits.</p>}
+              <div className="pack-list">
+                {PACKS.map((pack) => (
+                  <div key={pack.id} className="pack-row">
+                    <div>
+                      <strong>{pack.credits} scans</strong>
+                      <span className="hint"> · {pack.priceLabel}</span>
+                    </div>
+                    <button type="button" onClick={() => void buy(pack.id)} disabled={busy || anonymous}>
+                      Buy
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button type="button" className="ghost-btn" onClick={closeActive}>
+                Cancel
+              </button>
+            </>
+          )}
+
+          {view === 'clear-history' && (
+            <>
+              <h2>Clear all history?</h2>
+              <p className="hint">Every scan and reaction is deleted. Credits are not refunded.</p>
+              <button type="button" className="danger-btn" onClick={() => void clearHistory()} disabled={busy}>
+                Clear history
+              </button>
+              <button type="button" className="ghost-btn" onClick={closeActive}>
+                Cancel
+              </button>
+            </>
+          )}
+
+          {message && <p className="hint" role="status">{message}</p>}
+          {error && <p className="error" role="alert">{error}</p>}
+        </section>
+      </div>
+    );
+  }
+
+  // --- Home --------------------------------------------------------------------
+
+  const avatarInitial = emailAddr ? emailAddr.slice(0, 1).toUpperCase() : '';
+  const subline = anonymous
+    ? "Your data is only on this device's guest account"
+    : signedInWithGoogle
+      ? 'Signed in with Google'
+      : 'Signed in with email link';
+
+  return (
+    <section className="settings">
+      {/* a. Profile header */}
+      <div className="card settings-profile">
+        <div className="settings-profile-head">
+          <span className="avatar settings-avatar" aria-hidden="true">
+            {anonymous || !avatarInitial ? (
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="8.5" r="3.5" />
+                <path d="M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" />
+              </svg>
+            ) : (
+              avatarInitial
+            )}
+          </span>
+          <div>
+            <p className="settings-profile-name">{anonymous ? 'Guest' : emailAddr || 'Account'}</p>
+            <p className="hint">{subline}</p>
+          </div>
+        </div>
+        {anonymous && (
+          <div className="guest-banner">
+            <p>Save your account so you don't lose your family profiles and credits</p>
+            <button type="button" className="scan-primary" onClick={() => { setError(''); setMessage(''); setView('save'); }}>
+              Save account
+            </button>
+            <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setView('signin'); }}>
+              Already have an account? Sign in
+            </button>
+          </div>
+        )}
+      </div>
+
+      {message && <p className="hint settings-message" role="status">{message}</p>}
+      {error && <p className="error settings-message" role="alert">{error}</p>}
+
+      {/* b. Credits */}
+      <Group title="Credits">
+        <div className="settings-credits">
+          <p className="credits-big settings-credits-number">{credits === null ? '…' : credits} credits</p>
+          <p className="hint">1 credit = 1 household scan · red is always free</p>
+          <button type="button" className="scan-primary settings-buy-btn" onClick={() => setView('buy')} disabled={anonymous}>
+            Buy credits
           </button>
-          <button type="button" className="secondary" onClick={onShowComingSoon}>
-            Coming soon
-          </button>
-          <button type="button" className="secondary" onClick={onShowMenus}>
-            Event menus
+          {anonymous && <p className="hint">Save your account first</p>}
+        </div>
+        <Row title="Credit history" onClick={() => setView('credit-history')} />
+      </Group>
+
+      {/* c. Family */}
+      <Group title="Family">
+        <Row
+          title="Family profiles"
+          value={String(profilesCount)}
+          icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="9" r="3.2" /><path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5" /><circle cx="17" cy="8" r="2.4" /><path d="M16 13.6c2.4 0 4 1.3 4.6 3.9" /></svg>}
+          onClick={onGoProfiles}
+        />
+        <Row
+          title="Set up by voice"
+          icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>}
+          onClick={onVoiceSetup}
+        />
+      </Group>
+
+      {/* d. Event menus */}
+      <Group title="Event menus">
+        <Row
+          title="My event menus"
+          subtitle={anonymous ? 'Save your account to publish a menu' : undefined}
+          value={anonymous ? undefined : menusCount === null ? '…' : String(menusCount)}
+          icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M8 9h8M8 13h5" /></svg>}
+          onClick={() => {
+            if (anonymous) setView('save');
+            else onShowMenus();
+          }}
+        />
+      </Group>
+
+      {/* e. App */}
+      <Group title="App">
+        <SwitchRow
+          title="Read results aloud"
+          checked={speakOn}
+          onChange={toggleSpeak}
+          icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M11 5L6 9H3v6h3l5 4V5z" /><path d="M15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10" /></svg>}
+        />
+        <Row
+          title="Voice"
+          value={voiceLabel}
+          icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M8 10v4M12 7v10M16 10v4" /></svg>}
+          onClick={openVoice}
+        />
+        {!installed && (
+          <Row
+            title="Install app"
+            icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M12 14V4M8 8l4-4 4 4" /><path d="M5 12v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7" /></svg>}
+            onClick={onShowInstall}
+          />
+        )}
+        <div className="settings-row settings-row-static">
+          <Icon>
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></svg>
+          </Icon>
+          <span className="settings-row-text">
+            <span className="settings-row-title">Language</span>
+            <span className="settings-row-sub">Speak in any language during voice setup</span>
+          </span>
+          <span className="settings-row-value">English</span>
+        </div>
+      </Group>
+
+      {/* f. Help and about */}
+      <Group title="Help and about">
+        <Row title="How verdicts work" onClick={() => setView('verdicts')} />
+        <Row title="How AI is used" onClick={onShowRouting} />
+        <Row title="Coming soon" onClick={onShowComingSoon} />
+        <Row title="Contact support" href={`mailto:${supportEmail}`} />
+        <div className="settings-row settings-row-static">
+          <span className="settings-row-text">
+            <span className="settings-row-title">Version</span>
+          </span>
+          <span className="settings-row-value">
+            {__APP_VERSION__} ({__GIT_SHA__})
+          </span>
+        </div>
+      </Group>
+
+      {/* g. Privacy and data */}
+      <Group title="Privacy and data">
+        <Row title="Privacy policy" href="/privacy" />
+        <Row title="Terms of use" href="/terms" />
+        <Row title="Download my data" onClick={() => void exportData()} disabled={busy} />
+        <Row title="Clear history" onClick={() => setView('clear-history')} />
+        <Row title="Data sources" onClick={() => setView('sources')} />
+      </Group>
+
+      {/* h. Sign out */}
+      <div className="settings-group">
+        <div className="settings-card">
+          <button type="button" className="settings-row settings-signout" onClick={() => { setError(''); setMessage(''); setView('signout'); }}>
+            <span className="settings-row-title settings-row-avoid">Sign out</span>
           </button>
         </div>
       </div>
 
-      <div className="card">
-        <h2>Your data</h2>
-        <div className="inline-row">
-          <button type="button" className="secondary" onClick={() => void exportData()} disabled={busy}>
-            Download my data
-          </button>
-        </div>
-        <p className="hint">
-          One JSON file with your profiles, scans, reactions, credits, orders and event menus. Photos are not included.
-        </p>
-        <p className="hint">
-          <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a>
-        </p>
-        <div className="inline-row">
-          <button
-            type="button"
-            className="link-btn danger"
-            onClick={() => {
-              setConfirmDelete(true);
-              setDeleteWord('');
-              setError('');
-              setMessage('');
-            }}
-          >
-            Delete my account and data
-          </button>
-        </div>
+      {/* i. Delete account */}
+      <div className="settings-delete">
+        <button
+          type="button"
+          className="link-btn danger"
+          onClick={() => {
+            setConfirmDelete(true);
+            setDeleteWord('');
+            setError('');
+            setMessage('');
+          }}
+        >
+          Delete account and data
+        </button>
       </div>
+
+      {/* j. Footer */}
+      <footer className="settings-footer">
+        <img src="/brand/lockup-960.png" alt="Healthiyo" width={120} />
+        <p>Not medical advice. Built with Claude Code on Fireworks Nexus.</p>
+      </footer>
+
+      {/* j. Footer */}
+      <footer className="settings-footer">
+        <img src="/brand/lockup-960.png" alt="Healthiyo" width={120} />
+        <p>Not medical advice. Built with Claude Code on Fireworks Nexus.</p>
+      </footer>
     </section>
   );
 }

@@ -2,6 +2,46 @@
 // Mute is saved in localStorage under the same key the old Read-aloud toggle used.
 
 const MUTE_KEY = 'healthiyo.speak';
+const VOICE_KEY = 'healthiyo.voice';
+
+export function getPreferredVoiceName(): string | null {
+  try {
+    return localStorage.getItem(VOICE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setPreferredVoiceName(name: string | null): void {
+  try {
+    if (name) localStorage.setItem(VOICE_KEY, name);
+    else localStorage.removeItem(VOICE_KEY);
+  } catch {
+    // storage unavailable
+  }
+}
+
+/** English voices offered in the Voice screen (en-GB, en-US, en-IN). */
+export function listEnglishVoices(): { name: string; lang: string }[] {
+  const s = synth();
+  if (!s) return [];
+  return s
+    .getVoices()
+    .filter((v) => /^en-(GB|US|IN)$/i.test(v.lang ?? ''))
+    .map((v) => ({ name: v.name, lang: v.lang }));
+}
+
+/** Speaks a short sample with a specific voice (used by the Voice screen's Play sample). */
+export function speakSample(text: string, voiceName: string): void {
+  const s = synth();
+  if (!s) return;
+  const v = s.getVoices().find((x) => x.name === voiceName);
+  s.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = v?.lang ?? 'en-GB';
+  if (v) u.voice = v;
+  s.speak(u);
+}
 
 let unlocked = false;
 let voice: SpeechSynthesisVoice | null = null;
@@ -24,6 +64,11 @@ function pickVoice(): SpeechSynthesisVoice | null {
   const s = synth();
   if (!s) return null;
   const voices = s.getVoices();
+  const preferred = getPreferredVoiceName();
+  if (preferred) {
+    const chosen = voices.find((v) => v.name === preferred);
+    if (chosen) return chosen;
+  }
   return voices.find((v) => v.lang?.toLowerCase() === 'en-gb') ?? voices.find((v) => v.lang?.toLowerCase().startsWith('en')) ?? null;
 }
 

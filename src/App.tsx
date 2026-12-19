@@ -18,6 +18,7 @@ import PublicProduct from './components/PublicProduct';
 import Legal from './components/Legal';
 import VoiceSetup from './components/voice/VoiceSetup';
 import { nav } from './lib/nav';
+import { TABS, goBuyCreditsTarget, type Tab } from './lib/tabs';
 import { useBackLayer } from './lib/useBackLayer';
 import { hideDemoForSession } from './lib/demo';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
@@ -25,8 +26,6 @@ import InstallPrompt from './components/InstallPrompt';
 import Sparkle from './components/Sparkle';
 import { dismissedRecently } from './lib/install';
 import { applyUpdate, initSW, onUpdateReady } from './lib/sw';
-
-type Tab = 'scan' | 'history' | 'profiles' | 'save';
 
 /** /m/<slug> serves the public event menu page; anything else is the app. */
 const MENU_SLUG = /^\/m\/([a-z0-9]{10})$/.exec(window.location.pathname)?.[1] ?? null;
@@ -64,12 +63,7 @@ export default function App() {
   const [updateReady, setUpdateReady] = useState(false);
   const [wipeKey, setWipeKey] = useState(0);
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: 'scan', label: 'Scan' },
-    { id: 'history', label: 'History' },
-    { id: 'profiles', label: 'Profiles' },
-    { id: 'save', label: user && !user.is_anonymous ? 'Account' : 'Save' },
-  ];
+  const tabs = TABS;
 
   const loadProfiles = useCallback(async () => {
     const rows = await listProfiles();
@@ -307,7 +301,7 @@ export default function App() {
     });
   };
 
-  const goBuyCredits = () => switchTab('save');
+  const goBuyCredits = () => switchTab(goBuyCreditsTarget());
 
   return (
     <div className="app">
@@ -401,15 +395,21 @@ export default function App() {
             onGoScan={() => switchTab('scan')}
           />
         )}
-        {ready && tab === 'save' && (
+        {ready && tab === 'account' && (
           <Account
             user={user}
             credits={credits}
+            profilesCount={profiles.length}
             onCreditsChanged={() => void loadCredits()}
             onAccountSwitched={() => {
               void loadProfiles();
               void loadReactions();
               void loadCredits();
+            }}
+            onGoProfiles={() => switchTab('profiles')}
+            onVoiceSetup={() => setShowVoice(true)}
+            onHistoryCleared={() => {
+              refreshAll();
             }}
             onShowInstall={() => setShowInstall(true)}
             onShowRouting={() => setShowRouting(true)}
@@ -444,6 +444,12 @@ export default function App() {
             aria-current={tab === t.id ? 'page' : undefined}
             onClick={() => switchTab(t.id)}
           >
+            {t.id === 'account' && (
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginRight: 4, verticalAlign: '-3px' }}>
+                <circle cx="12" cy="8.5" r="3.5" />
+                <path d="M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" />
+              </svg>
+            )}
             {t.label}
           </button>
         ))}

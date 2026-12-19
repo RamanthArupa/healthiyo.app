@@ -45,6 +45,21 @@ export function labelScanRef(barcode: string | null | undefined, name: string, d
   return scanRef(barcode && barcode.trim() ? barcode : labelNameKey(name), date);
 }
 
+const CREDIT_REASON_WORDS: Record<string, string> = {
+  signup: 'Sign-up bonus',
+  monthly: 'Monthly free',
+  scan: 'Scan',
+  menu_unlock: 'Menu check',
+  purchase: 'Purchase',
+  refund: 'Refund',
+  adjust: 'Adjustment',
+};
+
+/** Plain words for a credit_ledger reason. */
+export function creditReasonWords(reason: string): string {
+  return CREDIT_REASON_WORDS[reason] ?? reason;
+}
+
 export interface ScanGateResult {
   status: 'already_paid' | 'paid' | 'insufficient';
   balance: number;

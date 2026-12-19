@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PACKS, SIGNUP_CREDITS, MONTHLY_CREDITS, decideScanGate, labelNameKey, labelScanRef, packById, scanRef } from './credits';
+import { PACKS, SIGNUP_CREDITS, MONTHLY_CREDITS, creditReasonWords, decideScanGate, labelNameKey, labelScanRef, packById, scanRef } from './credits';
 import { RateLimiter } from './rateLimit';
 
 test('free credits and packs match the brief', () => {
@@ -84,4 +84,15 @@ test('rate limiter allows up to the limit per key and resets after the window', 
   assert.equal(limiter.consume('b'), true);
   now += 60_000;
   assert.equal(limiter.consume('a'), true);
+});
+
+test('credit ledger reasons map to plain words', () => {
+  assert.equal(creditReasonWords('signup'), 'Sign-up bonus');
+  assert.equal(creditReasonWords('monthly'), 'Monthly free');
+  assert.equal(creditReasonWords('scan'), 'Scan');
+  assert.equal(creditReasonWords('menu_unlock'), 'Menu check');
+  assert.equal(creditReasonWords('purchase'), 'Purchase');
+  assert.equal(creditReasonWords('refund'), 'Refund');
+  assert.equal(creditReasonWords('adjust'), 'Adjustment');
+  assert.equal(creditReasonWords('something_new'), 'something_new');
 });
