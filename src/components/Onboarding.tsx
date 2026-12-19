@@ -118,13 +118,16 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
   const [confirmDel, setConfirmDel] = useState(false);
   useBackLayer({ id: 'delete-profile-edit', kind: 'dialog', active: confirmDel, onClose: () => setConfirmDel(false) });
   const initialDataRef = useRef(initial?.data ?? emptyProfileData('adult_30_44'));
+  // Saved on purpose: no discard prompt for the close that follows a save.
+  const savedRef = useRef(false);
   const requestClose = useBackLayer({
     id: 'onboarding',
     kind: 'screen',
     active: true,
     onClose: onCancel,
     isDirty: () =>
-      label.trim() !== (initial?.label ?? '') || JSON.stringify(data) !== JSON.stringify(initialDataRef.current),
+      !savedRef.current &&
+      (label.trim() !== (initial?.label ?? '') || JSON.stringify(data) !== JSON.stringify(initialDataRef.current)),
   });
 
   const child = isChild(data.ageBand);
@@ -273,6 +276,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
       }
       // Only one "This is me" per owner: clear the old one first, then set this one.
       if (isSelf) await claimSelf(savedId);
+      savedRef.current = true;
       if (another) onSavedAnother();
       else onSaved({ id: savedId, label: label.trim() });
     } catch (err) {
@@ -678,6 +682,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
           onDeleted={(id) => {
             setConfirmDel(false);
             onDeleted?.(id);
+            savedRef.current = true;
             onSaved({ id, label: initial.label });
           }}
         />

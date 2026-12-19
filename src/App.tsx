@@ -508,13 +508,6 @@ export default function App() {
 
       {updateReady && !updateHidden && !bannerSuppressed() && (
         <div className="update-banner" role="status">
-          <svg className="update-banner-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M20 11a8 8 0 0 0-14.3-4.3L4 8" />
-            <path d="M4 4v4h4" />
-            <path d="M4 13a8 8 0 0 0 14.3 4.3L20 16" />
-            <path d="M20 20v-4h-4" />
-          </svg>
-          <span className="update-banner-text">A new version is ready</span>
           <button
             type="button"
             className="scan-primary update-banner-btn"
@@ -524,8 +517,15 @@ export default function App() {
               void applyUpdate();
             }}
           >
-            {updating ? 'Updating…' : 'Update'}
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 11a8 8 0 0 0-14.3-4.3L4 8" />
+              <path d="M4 4v4h4" />
+              <path d="M4 13a8 8 0 0 0 14.3 4.3L20 16" />
+              <path d="M20 20v-4h-4" />
+            </svg>
+            {updating ? 'Reloading…' : 'Reload'}
           </button>
+          <p className="update-banner-text">New version ready</p>
           <button
             type="button"
             className="update-banner-close"
@@ -539,7 +539,7 @@ export default function App() {
               setUpdateHidden(true);
             }}
           >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <path d="M6 6l12 12M18 6L6 18" />
             </svg>
           </button>

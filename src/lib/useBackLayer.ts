@@ -33,9 +33,9 @@ export function useBackLayer({ id, kind, active, onClose, isDirty }: BackLayerOp
         isDirty: () => dirtyRef.current?.() ?? false,
       });
     } else if (!active && pushedRef.current) {
-      // Closed programmatically (not via popstate): drop the entry quietly.
+      // Closed programmatically (not via popstate): drop the entry quietly, no dirty guard.
       pushedRef.current = false;
-      nav.requestClose(id);
+      nav.requestClose(id, { skipGuard: true });
     }
   }, [active, id, kind]);
 
@@ -43,13 +43,13 @@ export function useBackLayer({ id, kind, active, onClose, isDirty }: BackLayerOp
     () => () => {
       if (pushedRef.current) {
         pushedRef.current = false;
-        nav.requestClose(id);
+        nav.requestClose(id, { skipGuard: true });
       }
     },
     [id],
   );
 
-  return useCallback(() => nav.requestClose(id), [id]);
+  return useCallback(() => nav.requestClose(id), [id]); // our own Back/Cancel button: dirty check applies
 }
 
 /** Downward swipe on a sheet closes it (touch only). Spread onto the sheet element. */

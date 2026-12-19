@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Onboarding, { type OnboardingServices } from './Onboarding';
 import type { FollowUpQuestion } from '../../shared/profile';
+import { nav } from '../lib/nav';
 
 function makeServices(followUps: FollowUpQuestion[] = []) {
   const calls: [string, ...unknown[]][] = [];
@@ -97,4 +98,25 @@ test('Save calls createProfile once then claimSelf when This is me is on, and re
   assert.equal(creates.length, 1);
   assert.equal(creates[0]?.[1], 'Me');
   assert.deepEqual(calls.filter((c) => c[0] === 'claimSelf'), [['claimSelf', 'p-new']]);
+});
+
+test('after Save the popstate closes without a discard prompt (pendingDiscard is null)', async () => {
+  const { services } = makeServices([]);
+  const saved: { id?: string; label: string }[] = [];
+  const view = renderForm(services, (s) => saved.push(s));
+
+  fireEvent.change(screen.getByLabelText('Nickname'), { target: { value: 'Me' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  assert.ok(await screen.findByText('Any health conditions?'));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  assert.ok(await screen.findByText('Allergies and diet'));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Save profile' }));
+  await waitFor(() => assert.equal(saved.length, 1));
+
+  // The app closes the form on save (unmount -> programmatic close with skipGuard).
+  view.unmount();
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  assert.equal(nav.pendingDiscard(), null);
+  assert.equal(nav.hasLayer('onboarding'), false);
 });

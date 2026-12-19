@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createNavStack, type NavEnv } from './nav';
+import { createNavStack, type LayerEntry, type NavEnv } from './nav';
 
 /** Fake browser history with push/replace/back and popstate listeners. */
 function fakeEnv() {
@@ -181,4 +181,26 @@ test('browser Back still closes only the top layer', () => {
   env.back();
   assert.deepEqual(order, ['B']);
   assert.deepEqual(nav.layers().map((l) => l.id), ['A']);
+});
+
+test('a dirty layer closed with skipGuard shows no discard prompt; browser Back still asks', () => {
+  const { env } = fakeEnv();
+  const nav = createNavStack(env);
+  let closed = 0;
+  const dirty: LayerEntry = { id: 'form', kind: 'screen', onClose: () => closed++, isDirty: () => true };
+  nav.push(dirty);
+
+  // (a) saved/programmatic close: skipGuard -> no prompt, closes straight away.
+  nav.requestClose('form', { skipGuard: true });
+  assert.equal(closed, 1);
+  assert.equal(nav.pendingDiscard(), null);
+  assert.equal(nav.layers().length, 0);
+
+  // (b) browser Back on a dirty layer -> discard prompt.
+  nav.push(dirty);
+  env.back();
+  assert.equal(closed, 1);
+  assert.equal(nav.pendingDiscard()?.id, 'form');
+  nav.discard();
+  assert.equal(closed, 2);
 });

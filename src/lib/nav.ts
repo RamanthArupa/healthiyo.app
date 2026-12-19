@@ -25,7 +25,7 @@ export interface NavEnv {
 export interface NavStack {
   push(entry: LayerEntry): void;
   /** Close from our own button: history.back() → popstate → topmost close (with guard). */
-  requestClose(id: string): void;
+  requestClose(id: string, opts?: { skipGuard?: boolean }): void;
   /** Handle a popstate; returns the id of a dirty layer awaiting "Discard changes?". */
   handlePop(): string | null;
   top(): LayerEntry | null;
@@ -88,11 +88,13 @@ export function createNavStack(env: NavEnv): NavStack {
       stack.push(entry);
       pushStateFor(entry.id);
     },
-    requestClose(id) {
+    requestClose(id, opts) {
       const idx = stack.findIndex((e) => e.id === id);
       if (idx < 0) return;
       if (idx === stack.length - 1) {
         closingId = id;
+        // skipGuard: the layer closed itself on purpose (saved, or programmatically) — no discard prompt.
+        if (opts?.skipGuard) skipGuardFor = id;
         env.back();
       } else {
         closeEntry(stack[idx]);

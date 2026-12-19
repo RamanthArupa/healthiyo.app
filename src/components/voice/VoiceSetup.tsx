@@ -580,6 +580,9 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap, extraNickn
     }
   };
 
+  // Saved on purpose: no discard prompt for the close that follows Save.
+  const savedRef = useRef(false);
+
   const save = async () => {
     setSaving(true);
     setError('');
@@ -592,6 +595,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap, extraNickn
         await createProfile(label, norm.data);
         out.push({ label, data: norm.data });
       }
+      savedRef.current = true;
       onDone(out);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save, please try again.');
@@ -612,7 +616,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap, extraNickn
     kind: 'screen',
     active: true,
     onClose: cancelAll,
-    isDirty: () => phase !== 'start' && persons.some((p) => p.label.trim() !== '' || p.transcript.length > 0),
+    isDirty: () => !savedRef.current && phase !== 'start' && persons.some((p) => p.label.trim() !== '' || p.transcript.length > 0),
   });
 
   /** Back arrow: previous question within the interview; closes from the start screen. */

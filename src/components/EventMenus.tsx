@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import QRCode from 'qrcode';
 import { ALLERGIES, ALLERGY_LABELS } from '../../shared/profile';
@@ -62,12 +62,14 @@ export default function EventMenus({ user, onClose }: Props) {
   const [qrPng, setQrPng] = useState('');
 
   const anonymous = user?.is_anonymous === true;
+  // Published or removed on purpose: no discard prompt on the close that follows.
+  const savedRef = useRef(false);
   const closeScreen = useBackLayer({
     id: 'event-menus',
     kind: 'screen',
     active: true,
     onClose,
-    isDirty: () => draft !== null && (draft.dishes.length > 0 || dish.name.trim() !== '' || dish.ingredients.trim() !== ''),
+    isDirty: () => !savedRef.current && draft !== null && (draft.dishes.length > 0 || dish.name.trim() !== '' || dish.ingredients.trim() !== ''),
   });
 
   const reload = () => {
@@ -136,6 +138,7 @@ export default function EventMenus({ user, onClose }: Props) {
     setBusy(true);
     try {
       await publishMenu(draft.id);
+      savedRef.current = true;
       await makeQr(draft.slug);
       reload();
     } catch (err) {
@@ -149,7 +152,10 @@ export default function EventMenus({ user, onClose }: Props) {
     setError('');
     try {
       await deleteMenu(menuId);
-      if (draft?.id === menuId) setDraft(null);
+      if (draft?.id === menuId) {
+        savedRef.current = true;
+        setDraft(null);
+      }
       reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
