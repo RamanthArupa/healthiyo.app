@@ -49,9 +49,7 @@ export default function Welcome({ onGetStarted }: Props) {
 
   return (
     <div className="welcome">
-      <p className="lockup">
-        Health<span>iyo</span>
-      </p>
+      <img src="/brand/lockup-960.png" alt="Healthiyo" width={240} className="welcome-lockup" />
 
       <h1>Is it right for everyone in your family?</h1>
       <p className="lead">Scan a barcode or photograph a label. Everyone you add gets their own answer, in one scan.</p>

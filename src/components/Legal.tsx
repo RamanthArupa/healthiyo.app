@@ -10,8 +10,8 @@ export default function Legal({ kind }: Props) {
   return (
     <div className="sheet legal">
       <div className="sheet-head">
-        <a href="/" className="link-btn">
-          ← Back to Healthiyo
+        <a className="page-lockup" href="/" aria-label="Healthiyo">
+          <img src="/brand/lockup-960.png" alt="Healthiyo" width={200} />
         </a>
         <span className="step-count">{DRAFT}</span>
       </div>

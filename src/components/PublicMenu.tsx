@@ -71,6 +71,9 @@ export default function PublicMenu({ slug, profiles }: Props) {
   if (error && !menu) {
     return (
       <div className="sheet">
+        <a href="/" className="page-lockup">
+          <img src="/brand/lockup-960.png" alt="Healthiyo" width={200} />
+        </a>
         <h2>Menu not found</h2>
         <p className="hint">This link may have expired. Menus stop working 14 days after the event.</p>
         <div className="nav-row">
@@ -80,7 +83,14 @@ export default function PublicMenu({ slug, profiles }: Props) {
     );
   }
 
-  if (!menu) return <div className="sheet"><p className="hint">Loading…</p></div>;
+  if (!menu) {
+    return (
+      <div className="sheet start-loader">
+        <img src="/brand/lockup-960.png" alt="Healthiyo" width={240} />
+        <p className="hint">Loading…</p>
+      </div>
+    );
+  }
 
   // Runs fully in this browser: profiles and results are never sent anywhere.
   const dishViews: DishView[] = menu.dishes.map((dish) => ({
@@ -100,8 +110,8 @@ export default function PublicMenu({ slug, profiles }: Props) {
   return (
     <div className="sheet">
       <div className="sheet-head">
-        <a className="link-btn" href="/">
-          Open Healthiyo
+        <a className="page-lockup" href="/" aria-label="Healthiyo">
+          <img src="/brand/lockup-960.png" alt="Healthiyo" width={160} />
         </a>
         <span className="step-count">Event menu</span>
       </div>

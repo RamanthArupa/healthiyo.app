@@ -153,7 +153,12 @@ export default function App() {
     return (
       <div className="app">
         <main className="content">
-          {!ready && <p role="status">{status}</p>}
+          {!ready && (
+            <div className="start-loader">
+              <img src="/brand/lockup-960.png" alt="Healthiyo" width={240} />
+              <p role="status" className="hint">{status}</p>
+            </div>
+          )}
           <PublicMenu slug={MENU_SLUG} profiles={profiles} />
         </main>
       </div>
@@ -219,7 +224,10 @@ export default function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <strong>Healthiyo</strong>
+          <span className="brand-logos">
+            <img src="/brand/mark-128.png" alt="" width={28} aria-hidden="true" />
+            <img src="/brand/wordmark-480.png" alt="Healthiyo" height={20} />
+          </span>
           <span className="hint">
             Is this safe for my family? ·{' '}
             <button type="button" className="link-btn inline-link" onClick={() => setShowComingSoon(true)}>
@@ -252,7 +260,12 @@ export default function App() {
       )}
 
       <main className="content">
-        {!ready && <p role="status">{status}</p>}
+        {!ready && (
+          <div className="start-loader">
+            <img src="/brand/lockup-960.png" alt="Healthiyo" width={240} />
+            <p role="status" className="hint">{status}</p>
+          </div>
+        )}
 
         {ready && tab === 'profiles' && (
           <Profiles

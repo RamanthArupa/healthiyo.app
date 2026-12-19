@@ -123,11 +123,23 @@ textarea {
 .brand {
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
-.brand strong {
-  color: var(--blue);
-  font-size: 1.15rem;
+.brand-logos {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.brand-logos img {
+  display: block;
+  height: auto;
+}
+
+.brand-logos img:last-child {
+  height: 20px;
+  width: auto;
 }
 
 .switcher select {
@@ -773,15 +785,32 @@ textarea {
   flex-direction: column;
 }
 
-.lockup {
-  font-size: 1.9rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--blue);
+.welcome-lockup {
+  display: block;
+  height: auto;
 }
 
-.lockup span {
-  color: var(--ink);
+.start-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 2rem 1rem;
+  background: var(--card);
+}
+
+.start-loader img {
+  display: block;
+  height: auto;
+}
+
+.page-lockup {
+  display: inline-block;
+}
+
+.page-lockup img {
+  display: block;
+  height: auto;
 }
 
 .welcome h1 {
