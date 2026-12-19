@@ -19,11 +19,14 @@ import { recordModelCall, usageNumbers } from './modelCalls';
 const MAX_AUDIO_BYTES = 1024 * 1024; // 1 MB
 const MAX_SECONDS = 25;
 
+const DEFAULT_ASR_BASE = 'https://audio-prod.us-virginia-1.direct.fireworks.ai';
+
 function asrConfig() {
   return {
-    baseUrl: (process.env.ASR_BASE_URL ?? 'https://audio-prod.us-virginia-1.direct.fireworks.ai').replace(/\/+$/, ''),
+    baseUrl: (process.env.ASR_BASE_URL ?? DEFAULT_ASR_BASE).replace(/\/+$/, ''),
     model: process.env.ASR_MODEL ?? 'whisper-v3',
-    apiKey: process.env.LLM_API_KEY,
+    // A dedicated ASR key if given (any OpenAI-compatible Whisper host), else the Fireworks key.
+    apiKey: process.env.ASR_API_KEY || process.env.LLM_API_KEY,
   };
 }
 
@@ -72,19 +75,32 @@ export const voiceTranscribe: RequestHandler = async (req, res) => {
 
   const started = Date.now();
   try {
-    const form = new FormData();
-    form.append('file', new Blob([new Uint8Array(audio)], { type: 'audio/wav' }), 'audio.wav');
-    form.append('model', model);
-    form.append('temperature', '0');
-    form.append('response_format', 'verbose_json');
-    const resAsr = await fetch(`${baseUrl}/v1/audio/translations`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}` },
-      body: form,
-      signal: AbortSignal.timeout(30_000),
-    });
-    if (!resAsr.ok) {
-      console.error('ASR request failed', resAsr.status);
+    const buildForm = () => {
+      const form = new FormData();
+      form.append('file', new Blob([new Uint8Array(audio)], { type: 'audio/wav' }), 'audio.wav');
+      form.append('model', model);
+      form.append('temperature', '0');
+      form.append('response_format', 'verbose_json');
+      return form;
+    };
+    // The audio-prod direct host is tried first; if it refuses, the standard Fireworks inference base is tried too.
+    const bases = baseUrl === DEFAULT_ASR_BASE ? [baseUrl, 'https://api.fireworks.ai/inference/v1'] : [baseUrl];
+    let resAsr: Response | null = null;
+    for (const base of bases) {
+      const attempt = await fetch(`${base}/v1/audio/translations`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}` },
+        body: buildForm(),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (attempt.ok) {
+        resAsr = attempt;
+        break;
+      }
+      const detail = await attempt.text().catch(() => '');
+      console.error('ASR request failed', base, attempt.status, detail.slice(0, 300));
+    }
+    if (!resAsr) {
       res.status(502).json({ error: 'Could not transcribe the audio, try again' });
       return;
     }
