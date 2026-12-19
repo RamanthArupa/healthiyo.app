@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { api, ensureUser, supabase } from './lib/supabase';
-import { claimSelf, createProfile, listProfiles, type ProfileRow } from './lib/profiles';
-import { emptyProfileData } from '../shared/profile';
+import { listProfiles, type ProfileRow } from './lib/profiles';
 import { listReactions, type ReactionDraft, type ScanRow } from './lib/reactions';
 import { splitLabelIngredients, type ReactionRecord } from '../shared/reactions';
 import Onboarding from './components/Onboarding';
@@ -21,6 +20,7 @@ import { nav } from './lib/nav';
 import { TABS, goBuyCreditsTarget, initialTabFor, tabShouldRender, type Tab } from './lib/tabs';
 import { recordAuthError } from './lib/authLog';
 import { showToast } from './lib/toast';
+import { isSpeaking } from './lib/speech';
 import { useBackLayer } from './lib/useBackLayer';
 import { hideDemoForSession } from './lib/demo';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
@@ -67,6 +67,17 @@ export default function App() {
   const [wipeKey, setWipeKey] = useState(0);
   const [authCallback, setAuthCallback] = useState(AUTH_CALLBACK);
   const [accountPrompt, setAccountPrompt] = useState<'signin' | 'save' | null>(null);
+  const [presetSelf, setPresetSelf] = useState<string | null>(null);
+  const [updateHidden, setUpdateHidden] = useState(() => {
+    try {
+      return window.sessionStorage.getItem('healthiyo.update.hidden') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [updating, setUpdating] = useState(false);
+  const [, setBannerTick] = useState(0);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
   // Tabs stay mounted once visited so switching never shows a blank page.
   const [visited, setVisited] = useState<Set<Tab>>(() => new Set<Tab>(['profiles']));
@@ -153,6 +164,13 @@ export default function App() {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  // Re-check whether the update banner may show (camera, reading aloud, open sheet).
+  useEffect(() => {
+    if (!updateReady || updateHidden) return;
+    const t = window.setInterval(() => setBannerTick((n) => n + 1), 800);
+    return () => window.clearInterval(t);
+  }, [updateReady, updateHidden]);
 
   // Offline banner.
   useEffect(() => {
@@ -332,17 +350,29 @@ export default function App() {
       <Onboarding
         key={editing === 'new' ? onboardKey : `edit-${editing.id}`}
         initial={editing === 'new' ? null : editing}
-        onCancel={() => setEditing(null)}
+        presetSelfName={editing === 'new' ? (presetSelf ?? undefined) : undefined}
+        onCancel={() => {
+          setEditing(null);
+          setPresetSelf(null);
+        }}
         onDeleted={(id) => {
           if (selectedId === id) setSelectedId('everyone');
         }}
         selfProfile={profiles.find((p) => p.is_self) ?? null}
-        onSaved={() => {
+        onSaved={({ id, label }) => {
           setEditing(null);
+          setPresetSelf(null);
+          switchTab('profiles');
+          showToast(`${label} saved`);
+          if (id) {
+            setHighlightId(id);
+            window.setTimeout(() => setHighlightId(null), 1000);
+          }
           void loadProfiles();
         }}
         onSavedAnother={() => {
           setOnboardKey((k) => k + 1);
+          setPresetSelf(null);
           setEditing('new');
           void loadProfiles();
         }}
@@ -381,6 +411,10 @@ export default function App() {
   };
 
   const goBuyCredits = () => switchTab(goBuyCreditsTarget());
+
+  // Never show the update banner over the camera, a verdict being read aloud, or an open sheet.
+  const bannerSuppressed = () =>
+    isSpeaking() || (typeof document !== 'undefined' && Boolean(document.querySelector('.vf-wrap, .sheet-backdrop, .install-backdrop')));
 
   const viewingProfile = profiles.find((p) => p.id === selectedId);
   const viewingLabel = viewingProfile?.label ?? 'Everyone';
@@ -472,6 +506,46 @@ export default function App() {
         </div>
       </header>
 
+      {updateReady && !updateHidden && !bannerSuppressed() && (
+        <div className="update-banner" role="status">
+          <svg className="update-banner-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M20 11a8 8 0 0 0-14.3-4.3L4 8" />
+            <path d="M4 4v4h4" />
+            <path d="M4 13a8 8 0 0 0 14.3 4.3L20 16" />
+            <path d="M20 20v-4h-4" />
+          </svg>
+          <span className="update-banner-text">A new version is ready</span>
+          <button
+            type="button"
+            className="scan-primary update-banner-btn"
+            disabled={updating}
+            onClick={() => {
+              setUpdating(true);
+              void applyUpdate();
+            }}
+          >
+            {updating ? 'Updating…' : 'Update'}
+          </button>
+          <button
+            type="button"
+            className="update-banner-close"
+            aria-label="Close update banner"
+            onClick={() => {
+              try {
+                window.sessionStorage.setItem('healthiyo.update.hidden', '1');
+              } catch {
+                // storage unavailable
+              }
+              setUpdateHidden(true);
+            }}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        </div>
+      )}
+
       {offline && (
         <div className="offline-banner" role="status">
           You're offline. Scans need a connection.
@@ -507,6 +581,7 @@ export default function App() {
               onDeleted={(id) => {
                 if (selectedId === id) setSelectedId('everyone');
               }}
+              highlightId={highlightId}
             />
           </div>
         )}
@@ -562,20 +637,10 @@ export default function App() {
                 setEditing(p);
               }}
               onAddSelf={(firstName) => {
-                void (async () => {
-                  try {
-                    const id = await createProfile(firstName, emptyProfileData('adult_30_44'));
-                    await claimSelf(id);
-                    showToast(`${firstName} added`);
-                    await loadProfiles();
-                    setTab('profiles');
-                    setOnboardKey((k) => k + 1);
-                    const created = (await listProfiles()).find((p) => p.id === id);
-                    if (created) setEditing(created);
-                  } catch (err) {
-                    showToast(err instanceof Error ? err.message : 'Could not add you to the family', 'error');
-                  }
-                })();
+                // Nothing is saved until "Save profile": just open the form prefilled.
+                setPresetSelf(firstName);
+                setOnboardKey((k) => k + 1);
+                setEditing('new');
               }}
               initialSheet={accountPrompt}
               onInitialSheetUsed={() => setAccountPrompt(null)}
@@ -592,14 +657,7 @@ export default function App() {
 
       <InstallPrompt open={showInstall} onClose={() => setShowInstall(false)} />
 
-      {updateReady && (
-        <div className="update-toast update-toast-top" role="status">
-          New version ready
-          <button type="button" onClick={applyUpdate}>
-            Reload
-          </button>
-        </div>
-      )}
+
 
       <nav className="tabbar" aria-label="Main">
         {tabs.map((t) => (

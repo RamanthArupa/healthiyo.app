@@ -424,6 +424,7 @@ export default function Account({
   const displayName = (meta.display_name ?? '').trim();
   const prefillName = displayName || (meta.full_name ?? '').trim();
   const [detailsName, setDetailsName] = useState(prefillName);
+  const [emailShown, setEmailShown] = useState(false);
   const [nameBusy, setNameBusy] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -960,8 +961,20 @@ export default function Account({
               <p className="field-label">Email</p>
               <div className="settings-row settings-row-static details-email-row">
                 <span className="settings-row-text">
-                  <span className="settings-row-title">{emailAddr || 'Guest (not saved yet)'}</span>
+                  <span className="settings-row-title">{emailAddr ? (emailShown ? emailAddr : maskEmail(emailAddr)) : 'Guest (not saved yet)'}</span>
                 </span>
+                {emailAddr && !emailShown && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setEmailShown(true);
+                      window.setTimeout(() => setEmailShown(false), 10_000);
+                    }}
+                  >
+                    Show
+                  </button>
+                )}
                 <button
                   type="button"
                   className="link-btn"
@@ -1072,7 +1085,7 @@ export default function Account({
             <>
               {signOutFlow === 'confirm' ? (
                 <>
-                  <h2>Sign out of {emailAddr}?</h2>
+                  <h2>Sign out of this account?</h2>
                   <p className="hint">A fresh guest starts on this device. This account's profiles and credits stay saved.</p>
                   <button type="button" className="scan-primary" onClick={() => void signOut()} disabled={busy}>
                     Sign out
@@ -1140,7 +1153,8 @@ export default function Account({
 
   // --- Home --------------------------------------------------------------------
 
-  const avatarInitial = (displayName || emailAddr).slice(0, 1).toUpperCase();
+  const avatarInitial = displayName.slice(0, 1).toUpperCase();
+  const accountLine = anonymous ? 'Guest' : signedInWithGoogle ? 'Saved account · Google' : 'Saved account · Email';
   const selfLine = selfProfile ? `${AGE_BAND_LABELS[selfProfile.data.ageBand]} · ${SEX_LABELS[selfProfile.data.sex]}` : '';
 
   return (
@@ -1169,7 +1183,7 @@ export default function Account({
           </span>
           <span className="settings-profile-text">
             <span className="settings-profile-name">{displayName || 'Add your name'}</span>
-            <span className="hint">{anonymous ? 'Guest' : emailAddr || 'Account'}</span>
+            <span className="hint">{accountLine}</span>
             <span className="hint">{selfLine || 'Add your age and sex'}</span>
           </span>
           <svg className="settings-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

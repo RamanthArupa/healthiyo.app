@@ -3779,3 +3779,110 @@ h1,
   flex-direction: column;
   gap: 6px;
 }
+
+/* --- Profile form: sticky footer, Save now, highlight; update banner -------- */
+
+.onb {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+.onb-main {
+  flex: 1;
+}
+
+.onb-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  background: var(--bg);
+  padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+.onb-save-now {
+  margin-left: auto;
+  min-height: 44px;
+}
+
+.profile-highlight {
+  outline: 2px solid var(--blue);
+  outline-offset: -1px;
+  transition: outline-color 1s var(--ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .profile-highlight {
+    animation: profile-glow 1s var(--ease);
+  }
+  @keyframes profile-glow {
+    0% {
+      background: #eaf3ff;
+    }
+    100% {
+      background: var(--card);
+    }
+  }
+}
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin: 12px 12px 0;
+  padding: 8px 8px 8px 12px;
+  border-radius: 12px;
+  background: #eaf3ff;
+  color: var(--blue-dark);
+}
+
+.update-banner-icon {
+  flex: none;
+  color: var(--blue);
+}
+
+.update-banner-text {
+  flex: 1;
+  min-width: 110px;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.update-banner-btn {
+  min-height: 44px;
+  height: 44px;
+  width: auto;
+  padding: 0 16px;
+  flex: none;
+}
+
+.update-banner-close {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  color: var(--blue-dark);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .update-banner {
+    animation: banner-down 160ms var(--ease) both;
+  }
+  @keyframes banner-down {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}

@@ -24,10 +24,12 @@ interface Props {
   onDeleted?: (profileId: string) => void;
   /** Injected in tests. */
   services?: { deleteProfile?: typeof deleteProfile };
+  /** Briefly highlighted card after saving. */
+  highlightId?: string | null;
 }
 
 /** Compact profile cards. Tap a card to edit; ⋯ has Edit and Delete profile. */
-export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged, onLogHomemade, onVoiceSetup, onDeleted, services }: Props) {
+export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged, onLogHomemade, onVoiceSetup, onDeleted, services, highlightId }: Props) {
   const [error, setError] = useState('');
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [confirmFor, setConfirmFor] = useState<ProfileRow | null>(null);
@@ -95,7 +97,7 @@ export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged
         const d = p.data;
         const count = reactions.filter((r) => r.profileId === p.id).length;
         return (
-          <article key={p.id} className="card profile-compact">
+          <article key={p.id} className={`card profile-compact${highlightId === p.id ? ' profile-highlight' : ''}`}>
             <div className="profile-compact-head">
               <button type="button" className="profile-compact-main" onClick={() => onEdit(p)}>
                 <span className="avatar profile-avatar" aria-hidden="true">

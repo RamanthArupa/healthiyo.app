@@ -101,6 +101,13 @@ export interface SpeakHandlers {
 }
 
 /** Speaks text in en-GB (prefers an en-GB voice; falls back to the default). */
+let speakingNow = false;
+
+/** True while a verdict is being read aloud. */
+export function isSpeaking(): boolean {
+  return speakingNow;
+}
+
 export function speak(text: string, handlers: SpeakHandlers = {}): void {
   const s = synth();
   if (!s) {
@@ -109,17 +116,25 @@ export function speak(text: string, handlers: SpeakHandlers = {}): void {
   }
   bindVoices();
   s.cancel();
+  speakingNow = true;
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = 'en-GB';
   if (voice) utterance.voice = voice;
   utterance.onstart = () => handlers.onStart?.();
   utterance.onboundary = (e) => handlers.onBoundary?.(e.charIndex);
-  utterance.onend = () => handlers.onEnd?.();
-  utterance.onerror = () => handlers.onEnd?.();
+  utterance.onend = () => {
+    speakingNow = false;
+    handlers.onEnd?.();
+  };
+  utterance.onerror = () => {
+    speakingNow = false;
+    handlers.onEnd?.();
+  };
   s.speak(utterance);
 }
 
 export function cancel(): void {
+  speakingNow = false;
   synth()?.cancel();
 }
 

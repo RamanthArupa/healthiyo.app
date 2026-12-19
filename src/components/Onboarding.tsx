@@ -32,7 +32,7 @@ import Sheet from './Sheet';
 
 interface Props {
   initial?: ProfileRow | null;
-  onSaved: () => void;
+  onSaved: (saved: { id?: string; label: string }) => void;
   onSavedAnother: () => void;
   onCancel: () => void;
   onDeleted?: (profileId: string) => void;
@@ -40,7 +40,24 @@ interface Props {
   selfProfile?: ProfileRow | null;
   /** Open directly on a step (e.g. Account "Your details" -> step 1). */
   startStep?: number;
+  /** Account "Add yourself to the family": prefill nickname and turn This is me on. */
+  presetSelfName?: string;
+  /** Injected in tests. */
+  services?: OnboardingServices;
 }
+
+export interface OnboardingServices {
+  createProfile: typeof createProfile;
+  updateProfile: typeof updateProfile;
+  claimSelf: typeof claimSelf;
+  followUps?: () => Promise<FollowUpQuestion[]>;
+}
+
+const defaultOnboardingServices: OnboardingServices = {
+  createProfile,
+  updateProfile,
+  claimSelf,
+};
 
 const TOTAL_STEPS = 5; // Who, Conditions, Allergies and diet, Follow-ups, Review
 
@@ -80,11 +97,15 @@ function optionLabel(q: FollowUpQuestion, opt: string): string {
   return GOAL_LABELS[opt as keyof typeof GOAL_LABELS] ?? opt;
 }
 
-export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel, onDeleted, selfProfile, startStep }: Props) {
-  const [label, setLabel] = useState(initial?.label ?? '');
+export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel, onDeleted, selfProfile, startStep, presetSelfName, services }: Props) {
+  const svc = services ?? defaultOnboardingServices;
+  const createProfile = svc.createProfile;
+  const updateProfile = svc.updateProfile;
+  const claimSelf = svc.claimSelf;
+  const [label, setLabel] = useState(initial?.label ?? presetSelfName ?? '');
   const [data, setData] = useState<ProfileData>(initial?.data ?? emptyProfileData('adult_30_44'));
   const [step, setStep] = useState(startStep ?? 0);
-  const [isSelf, setIsSelf] = useState(initial?.is_self === true);
+  const [isSelf, setIsSelf] = useState(initial?.is_self === true || Boolean(presetSelfName));
   const [confirmSelf, setConfirmSelf] = useState(false);
   const otherSelf = selfProfile && selfProfile.id !== initial?.id ? selfProfile : null;
   const [triggerInput, setTriggerInput] = useState('');
@@ -110,7 +131,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
   const hasEczema = data.conditions.includes('eczema');
   const name = label.trim() || 'this person';
   const hasFollowUpStep = notesChecked && followUps.length > 0;
-  const reviewStep = hasFollowUpStep ? 4 : 3;
+  const reviewStep = 4; // always
 
   const update = (patch: Partial<ProfileData>) => setData((d) => ({ ...d, ...patch }));
 
@@ -157,12 +178,16 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
     setLoadingFollowUps(true);
     let questions: FollowUpQuestion[] = [];
     try {
-      const res = await api('/api/onboarding/followups', {
-        method: 'POST',
-        body: JSON.stringify({ draft: data }),
-      });
-      const body = res.ok ? await res.json() : { questions: [] };
-      questions = Array.isArray(body.questions) ? body.questions.slice(0, 2) : [];
+      if (svc.followUps) {
+        questions = await svc.followUps();
+      } else {
+        const res = await api('/api/onboarding/followups', {
+          method: 'POST',
+          body: JSON.stringify({ draft: data }),
+        });
+        const body = res.ok ? await res.json() : { questions: [] };
+        questions = Array.isArray(body.questions) ? body.questions.slice(0, 2) : [];
+      }
     } catch {
       questions = [];
     } finally {
@@ -198,6 +223,10 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
       setStep(1);
       return;
     }
+    if (step === 1) {
+      setStep(2);
+      return;
+    }
     if (step === 2) {
       if (!notesChecked && data.notes.trim()) {
         // If the model had nothing to ask, go straight to review.
@@ -208,17 +237,17 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
       setStep(hasFollowUpStep ? 3 : 4);
       return;
     }
-    if (step === 3) {
-      setStep(4);
-      return;
-    }
-    setStep((s) => Math.min(s + 1, 4));
+    setStep(4);
   };
 
   const back = () => {
     setError('');
     if (step === 0) {
       requestClose();
+      return;
+    }
+    if (step === 4) {
+      setStep(hasFollowUpStep ? 3 : 2);
       return;
     }
     setStep((s) => Math.max(s - 1, 0));
@@ -245,7 +274,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
       // Only one "This is me" per owner: clear the old one first, then set this one.
       if (isSelf) await claimSelf(savedId);
       if (another) onSavedAnother();
-      else onSaved();
+      else onSaved({ id: savedId, label: label.trim() });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -257,7 +286,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
     setError('');
     try {
       await addDemoProfiles();
-      onSaved();
+      onSaved({ label: 'Demo family' });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -276,8 +305,8 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
     </button>
   );
 
-  const stepCount = reviewStep === 3 ? Math.min(step + 1, 4) : Math.min(step + 1, TOTAL_STEPS);
-  const stepTotal = reviewStep === 3 ? 4 : TOTAL_STEPS;
+  const stepTotal = hasFollowUpStep ? 5 : 4;
+  const stepCount = Math.min(step + 1, stepTotal);
   const fd = finalData();
 
   return (
@@ -296,7 +325,11 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
           </div>
           <span className="onb-step-count">
             {stepCount}/{stepTotal}
-          </span>
+          </span>          {step > 0 && (
+            <button type="button" className="link-btn onb-save-now" onClick={() => void save(false)} disabled={saving}>
+              Save now
+            </button>
+          )}
         </div>
       </div>
 
@@ -603,8 +636,6 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
           </>
         )}
 
-        {error && <p className="error" role="alert">{error}</p>}
-
         {initial && (
           <div className="profile-delete-row">
             <button type="button" className="danger-outline-btn" onClick={() => setConfirmDel(true)}>
@@ -647,19 +678,20 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
           onDeleted={(id) => {
             setConfirmDel(false);
             onDeleted?.(id);
-            onSaved();
+            onSaved({ id, label: initial.label });
           }}
         />
       )}
 
       <div className="onb-foot">
+        {error && <p className="error" role="alert">{error}</p>}
         {step === reviewStep ? (
           <>
             <button type="button" className="primary-btn" onClick={() => void save(false)} disabled={saving}>
               {saving ? 'Saving…' : initial ? 'Save changes' : 'Save profile'}
             </button>
             <button type="button" className="ghost-btn" onClick={() => void save(true)} disabled={saving}>
-              Add another person
+              Save and add another person
             </button>
           </>
         ) : (
