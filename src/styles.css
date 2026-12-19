@@ -63,6 +63,15 @@ button.link-btn.danger {
   color: var(--red);
 }
 
+button.danger-btn {
+  background: var(--red);
+  color: #fff;
+}
+
+button.danger-btn:disabled {
+  opacity: 0.5;
+}
+
 input,
 select,
 textarea {

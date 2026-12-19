@@ -14,11 +14,13 @@ import Account from './components/Account';
 import ComingSoon from './components/ComingSoon';
 import EventMenus from './components/EventMenus';
 import PublicMenu from './components/PublicMenu';
+import Legal from './components/Legal';
 
 type Tab = 'scan' | 'history' | 'profiles' | 'save';
 
 /** /m/<slug> serves the public event menu page; anything else is the app. */
 const MENU_SLUG = /^\/m\/([a-z0-9]{10})$/.exec(window.location.pathname)?.[1] ?? null;
+const LEGAL_PAGE = window.location.pathname === '/privacy' ? 'privacy' : window.location.pathname === '/terms' ? 'terms' : null;
 
 export default function App() {
   const [status, setStatus] = useState('Starting…');
@@ -97,6 +99,10 @@ export default function App() {
     });
     return () => sub?.data.subscription.unsubscribe();
   }, [loadProfiles, loadReactions, loadCredits]);
+
+  if (LEGAL_PAGE) {
+    return <Legal kind={LEGAL_PAGE} />;
+  }
 
   if (MENU_SLUG) {
     return (
@@ -220,6 +226,7 @@ export default function App() {
             reactions={reactions}
             selectedId={selectedId}
             onFlagScan={flagScan}
+            onChanged={refreshAll}
           />
         )}
         {ready && tab === 'save' && (

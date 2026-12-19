@@ -10,6 +10,8 @@ export const limiters = {
   checkout: new RateLimiter(10, 60_000), // 10 checkout orders a minute
   menuCreate: new RateLimiter(10, 86_400_000), // 10 menu creates a day (the DB count enforces the real limit)
   labelIP: new RateLimiter(30, 3_600_000), // 30 label reads an hour per IP
+  accountDelete: new RateLimiter(3, 86_400_000), // 3 account deletions a day
+  accountExport: new RateLimiter(5, 86_400_000), // 5 data exports a day
 };
 
 /** Per-user rate limit middleware. Must run after requireUser. */

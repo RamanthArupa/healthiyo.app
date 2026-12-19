@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { PACKS } from '../../shared/credits';
 import { isIdentityTakenError } from '../../shared/auth';
+import { deleteAccountApi, downloadExport } from '../lib/account';
 import { api, ensureUser, supabase } from '../lib/supabase';
 
 interface Props {
@@ -35,6 +36,8 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteWord, setDeleteWord] = useState('');
 
   const anonymous = user?.is_anonymous === true;
 
@@ -129,6 +132,38 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
     }
   };
 
+  const exportData = async () => {
+    setError('');
+    setMessage('');
+    setBusy(true);
+    try {
+      await downloadExport();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmDeleteAccount = async () => {
+    if (!supabase || deleteWord !== 'DELETE') return;
+    setError('');
+    setMessage('');
+    setBusy(true);
+    try {
+      await deleteAccountApi();
+      await supabase.auth.signOut();
+      await ensureUser();
+      setConfirmDelete(false);
+      setDeleteWord('');
+      onAccountSwitched();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const buy = async (packId: string) => {
     setError('');
     setMessage('');
@@ -166,6 +201,58 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
       setBusy(false);
     }
   };
+
+  if (confirmDelete) {
+    return (
+      <div className="sheet">
+        <div className="sheet-head">
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => {
+              setConfirmDelete(false);
+              setDeleteWord('');
+              setError('');
+            }}
+          >
+            Back
+          </button>
+          <span className="step-count">Delete account</span>
+        </div>
+        <h2>Delete my account and data</h2>
+        <p>This permanently deletes this account and everything in it:</p>
+        <ul className="plain-list">
+          <li>Family profiles — nicknames, age bands, conditions, allergies and trigger foods</li>
+          <li>Scan history and verdicts</li>
+          <li>Reaction log</li>
+          <li>Credits and credit history</li>
+          <li>Event menus you published</li>
+          <li>Label photos</li>
+        </ul>
+        <p className="hint">Unused credits are lost and not refunded. This cannot be undone.</p>
+        {error && <p className="error" role="alert">{error}</p>}
+        <label className="field-label" htmlFor="delete-confirm">
+          Type DELETE to confirm
+        </label>
+        <div className="inline-row">
+          <input
+            id="delete-confirm"
+            value={deleteWord}
+            autoComplete="off"
+            onChange={(e) => setDeleteWord(e.target.value)}
+          />
+          <button
+            type="button"
+            className="danger-btn"
+            onClick={() => void confirmDeleteAccount()}
+            disabled={deleteWord !== 'DELETE' || busy}
+          >
+            Delete account
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <section>
@@ -273,6 +360,35 @@ export default function Account({ user, credits, onCreditsChanged, onAccountSwit
           </button>
           <button type="button" className="secondary" onClick={onShowMenus}>
             Event menus
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <h2>Your data</h2>
+        <div className="inline-row">
+          <button type="button" className="secondary" onClick={() => void exportData()} disabled={busy}>
+            Download my data
+          </button>
+        </div>
+        <p className="hint">
+          One JSON file with your profiles, scans, reactions, credits, orders and event menus. Photos are not included.
+        </p>
+        <p className="hint">
+          <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a>
+        </p>
+        <div className="inline-row">
+          <button
+            type="button"
+            className="link-btn danger"
+            onClick={() => {
+              setConfirmDelete(true);
+              setDeleteWord('');
+              setError('');
+              setMessage('');
+            }}
+          >
+            Delete my account and data
           </button>
         </div>
       </div>

@@ -84,6 +84,9 @@ export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged
             </button>
           </div>
           <p className="hint">Demo profiles are synthetic: Me (high blood pressure), Dad (diabetes), Son (age 4–6, eczema, milk trigger suspected).</p>
+          <p className="hint">
+            <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of use</a>
+          </p>
         </div>
       )}
 

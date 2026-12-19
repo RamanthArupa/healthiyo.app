@@ -197,7 +197,7 @@ export default function PublicMenu({ slug, profiles }: Props) {
       {error && <p className="error" role="alert">{error}</p>}
 
       <footer className="attribution">
-        Based on what the organiser listed. Not medical advice.
+        Based on what the organiser listed. Not medical advice. · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a>
       </footer>
     </div>
   );

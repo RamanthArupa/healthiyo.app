@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { REACTION_KIND_LABELS, type ReactionRecord } from '../../shared/reactions';
 import type { ProfileRow } from '../lib/profiles';
-import { listScans, type ScanRow } from '../lib/reactions';
+import { clearHistoryApi, deleteReactionApi, deleteScanApi, listScans, type ScanRow } from '../lib/reactions';
 
 interface Props {
   profiles: ProfileRow[];
   reactions: ReactionRecord[];
   selectedId: string;
   onFlagScan: (scan: ScanRow, profileId: string) => void;
+  onChanged: () => void;
 }
 
 function dateKey(d: Date): string {
@@ -30,16 +31,49 @@ function dayLabel(key: string): string {
   return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-export default function History({ profiles, reactions, selectedId, onFlagScan }: Props) {
+export default function History({ profiles, reactions, selectedId, onFlagScan, onChanged }: Props) {
   const [scans, setScans] = useState<ScanRow[]>([]);
   const [weekOffset, setWeekOffset] = useState(0);
   const [error, setError] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     listScans()
       .then(setScans)
       .catch((err) => setError(err instanceof Error ? err.message : String(err)));
   }, []);
+
+  const removeScan = async (id: string) => {
+    setError('');
+    try {
+      await deleteScanApi(id);
+      setScans((rows) => rows.filter((s) => s.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const removeReaction = async (id: string) => {
+    setError('');
+    try {
+      await deleteReactionApi(id);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const clearAll = async () => {
+    setError('');
+    try {
+      await clearHistoryApi();
+      setScans([]);
+      setConfirmClear(false);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   const labelOf = (id: string) => profiles.find((p) => p.id === id)?.label ?? 'Unknown';
 
@@ -74,6 +108,26 @@ export default function History({ profiles, reactions, selectedId, onFlagScan }:
 
       {error && <p className="error" role="alert">{error}</p>}
 
+      {(scans.length > 0 || reactions.length > 0) && (
+        <div className="inline-row">
+          {confirmClear ? (
+            <>
+              <span className="hint">Clear all scans and reactions? Credits are not refunded.</span>
+              <button type="button" className="danger-btn" onClick={() => void clearAll()}>
+                Clear all
+              </button>
+              <button type="button" className="secondary" onClick={() => setConfirmClear(false)}>
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button type="button" className="link-btn danger" onClick={() => setConfirmClear(true)}>
+              Clear all history
+            </button>
+          )}
+        </div>
+      )}
+
       {days.map((key) => {
         const dayScans = scans.filter((s) => s.created_at.slice(0, 10) === key && filterProfile(s.profile_id));
         const dayReactions = reactions.filter((r) => r.occurredOn === key && filterProfile(r.profileId));
@@ -99,6 +153,13 @@ export default function History({ profiles, reactions, selectedId, onFlagScan }:
                       Flag a reaction
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="link-btn danger"
+                    onClick={() => void removeScan(s.id)}
+                  >
+                    Delete
+                  </button>
                 </div>
               );
             })}
@@ -114,6 +175,13 @@ export default function History({ profiles, reactions, selectedId, onFlagScan }:
                   {r.note && <p className="hint">“{r.note}”</p>}
                 </div>
                 <span className="pill">Reaction</span>
+                <button
+                  type="button"
+                  className="link-btn danger"
+                  onClick={() => void removeReaction(r.id)}
+                >
+                  Delete
+                </button>
               </div>
             ))}
           </div>

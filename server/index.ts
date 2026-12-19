@@ -9,6 +9,7 @@ import { productLookup } from './product';
 import { labelRead } from './label';
 import { scanBarcode, creditsBalance } from './scan';
 import { swapsForBarcode } from './swaps';
+import { deleteAccount, exportAccount, deleteScan, deleteReaction, clearHistory } from './account';
 import { createOrder, verifyPayment, razorpayWebhook } from './payments';
 import { listMenus, createMenu, addDish, publishMenu, deleteMenu, publicMenu, unlockMenu } from './menus';
 import { limiters, rateLimit, rateLimitIP } from './rateLimit';
@@ -69,6 +70,13 @@ app.post('/api/scan', requireUser, rateLimit(limiters.lookup), scanBarcode);
 app.get('/api/swaps/:barcode', requireUser, rateLimit(limiters.lookup), swapsForBarcode);
 
 app.get('/api/credits', requireUser, creditsBalance);
+
+// Account controls: delete account, export data, delete history.
+app.get('/api/account/export', requireUser, rateLimit(limiters.accountExport), exportAccount);
+app.delete('/api/account', requireUser, rateLimit(limiters.accountDelete), deleteAccount);
+app.delete('/api/scans/:id', requireUser, rateLimit(limiters.lookup), deleteScan);
+app.delete('/api/reactions/:id', requireUser, rateLimit(limiters.lookup), deleteReaction);
+app.delete('/api/history', requireUser, rateLimit(limiters.lookup), clearHistory);
 
 app.post('/api/label/read', requireUser, rateLimit(limiters.labelMinute, limiters.labelDay), rateLimitIP(limiters.labelIP), labelRead);
 

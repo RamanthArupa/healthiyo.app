@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { api, supabase } from './supabase';
 import type { ReactionKind, ReactionRecord } from '../../shared/reactions';
 
 export interface ReactionDraft {
@@ -80,4 +80,24 @@ export async function listScans(): Promise<ScanRow[]> {
     .limit(200);
   if (error) throw error;
   return (data ?? []) as ScanRow[];
+}
+
+async function deleteVia(path: string, fallback: string): Promise<void> {
+  const res = await api(path, { method: 'DELETE' });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error ?? fallback);
+  }
+}
+
+export function deleteScanApi(id: string): Promise<void> {
+  return deleteVia(`/api/scans/${encodeURIComponent(id)}`, 'Could not delete that scan');
+}
+
+export function deleteReactionApi(id: string): Promise<void> {
+  return deleteVia(`/api/reactions/${encodeURIComponent(id)}`, 'Could not delete that reaction');
+}
+
+export function clearHistoryApi(): Promise<void> {
+  return deleteVia('/api/history', 'Could not clear the history');
 }
