@@ -10,6 +10,8 @@ import type { ReactionDraft } from '../lib/reactions';
 import { api } from '../lib/supabase';
 import { readBarcodeFromImage } from '../lib/barcode';
 import { type SwapItem, type SwapList } from '../lib/swaps';
+import type { ShareInput } from '../../shared/share';
+import ShareSheet from './ShareSheet';
 import LabelScan from './LabelScan';
 import StatusIcon from './StatusIcon';
 import Sparkle from './Sparkle';
@@ -28,6 +30,9 @@ interface Props {
   onFlagReaction: (draft: ReactionDraft) => void;
   onCredits: (balance: number) => void;
   onBuyCredits: () => void;
+  /** Barcode from a shared /p link (?scan=): scanned once on mount. */
+  initialCode?: string | null;
+  onInitialDone?: () => void;
 }
 
 interface ScanProduct {
@@ -60,7 +65,7 @@ const GATE_LINE: Record<string, string> = {
   free_red: 'Free — red results are never hidden',
 };
 
-export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits }: Props) {
+export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits, initialCode, onInitialDone }: Props) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -71,6 +76,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const [swaps, setSwaps] = useState<SwapList | null>(null);
   const [swapsLoading, setSwapsLoading] = useState(false);
   const [compare, setCompare] = useState<SwapItem | null>(null);
+  const [showShare, setShowShare] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [labelMode, setLabelMode] = useState(false);
 
@@ -138,6 +144,16 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     },
     [onCredits],
   );
+
+  // Barcode from a shared /p link (?scan=): scan it once when the screen opens.
+  const initialDoneRef = useRef(false);
+  useEffect(() => {
+    if (initialCode && !initialDoneRef.current) {
+      initialDoneRef.current = true;
+      void lookup(initialCode);
+      onInitialDone?.();
+    }
+  }, [initialCode, lookup, onInitialDone]);
 
   // "Better for everyone": load swaps automatically under red or amber food results.
   useEffect(() => {
@@ -275,6 +291,20 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       })
     : null;
 
+  const shareInput: ShareInput | null =
+    result && household
+      ? {
+          productName: result.product.name,
+          brand: result.product.brand,
+          barcode: result.product.barcode,
+          statuses: household.cards.map((c) => ({ label: c.label, status: c.verdict.status })),
+          reasonCode: 'code' in household.strictest ? ((household.strictest as { code?: string }).code ?? null) : null,
+          reasonText: household.strictest.reason,
+          swap: swaps?.candidates[0] ? { name: swaps.candidates[0].name, statuses: swaps.candidates[0].verdicts } : null,
+          origin: window.location.origin,
+        }
+      : null;
+
   return (
     <section>
       <div className="card">
@@ -394,12 +424,27 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             </div>
           ) : household && verdict && activeCard ? (
             <>
-              <h2 className={`headline status-${household.strictest.status} verdict-reveal`} role="status" aria-live="polite">
-                <span className="status-icon">
-                  <StatusIcon status={household.strictest.status} />
-                  {household.headline}
-                </span>
-              </h2>
+              <div className="section-head">
+                <h2 className={`headline status-${household.strictest.status} verdict-reveal`} role="status" aria-live="polite">
+                  <span className="status-icon">
+                    <StatusIcon status={household.strictest.status} />
+                    {household.headline}
+                  </span>
+                </h2>
+                <button
+                  type="button"
+                  className="voice-btn"
+                  aria-label="Share this result"
+                  onClick={() => setShowShare(true)}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="18" cy="5" r="3" />
+                    <circle cx="6" cy="12" r="3" />
+                    <circle cx="18" cy="19" r="3" />
+                    <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
+                  </svg>
+                </button>
+              </div>
 
               <div className="chips" role="group" aria-label="Verdict per person">
                 {household.cards.map((c, i) => (
@@ -514,6 +559,14 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                   </div>
                 )}
 
+              {shareInput && (
+                <div className="inline-row">
+                  <button type="button" className="secondary" onClick={() => setShowShare(true)}>
+                    Share on WhatsApp
+                  </button>
+                </div>
+              )}
+
               {result.product.kind === 'food' && (
                 <div className="inline-row">
                   <button
@@ -550,6 +603,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           <div className="voice-spacer" aria-hidden="true" />
         </>
       )}
+
+      {shareInput && <ShareSheet open={showShare} onClose={() => setShowShare(false)} input={shareInput} />}
     </section>
   );
 }

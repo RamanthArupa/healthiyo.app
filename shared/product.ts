@@ -15,6 +15,8 @@ export interface ProductResult {
   categories?: string[] | null;
   /** Country tags, used to narrow the swap search to the scanned product's market. */
   countries?: string[] | null;
+  /** Pack size as printed, e.g. "150 g". */
+  size?: string | null;
   /** Present when kind is food. */
   food?: FoodProduct;
 }

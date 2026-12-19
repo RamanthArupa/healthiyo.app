@@ -14,6 +14,7 @@ import Account from './components/Account';
 import ComingSoon from './components/ComingSoon';
 import EventMenus from './components/EventMenus';
 import PublicMenu from './components/PublicMenu';
+import PublicProduct from './components/PublicProduct';
 import Legal from './components/Legal';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
 import InstallPrompt from './components/InstallPrompt';
@@ -25,7 +26,12 @@ type Tab = 'scan' | 'history' | 'profiles' | 'save';
 
 /** /m/<slug> serves the public event menu page; anything else is the app. */
 const MENU_SLUG = /^\/m\/([a-z0-9]{10})$/.exec(window.location.pathname)?.[1] ?? null;
+const SHARED_BARCODE = /^\/p\/(\d{8,14})$/.exec(window.location.pathname)?.[1] ?? null;
 const LEGAL_PAGE = window.location.pathname === '/privacy' ? 'privacy' : window.location.pathname === '/terms' ? 'terms' : null;
+const SCAN_PARAM = (() => {
+  const v = new URLSearchParams(window.location.search).get('scan');
+  return v && /^\d{8,14}$/.test(v) ? v : null;
+})();
 
 export default function App() {
   const [status, setStatus] = useState('Starting…');
@@ -33,6 +39,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [credits, setCredits] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>('profiles');
+  const [pendingScan, setPendingScan] = useState<string | null>(SCAN_PARAM);
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [reactions, setReactions] = useState<ReactionRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string>('everyone');
@@ -89,6 +96,7 @@ export default function App() {
   }, [loadProfiles, loadReactions]);
 
   useEffect(() => {
+    if (SHARED_BARCODE) return;
     (async () => {
       if (!supabase) {
         setStatus('Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY to continue.');
@@ -127,6 +135,11 @@ export default function App() {
   // Service worker updates: never reload silently.
   useEffect(() => onUpdateReady(setUpdateReady), []);
 
+  // A shared link's "Check it for my family" lands on /?scan=<barcode>: run it once profiles exist.
+  useEffect(() => {
+    if (ready && pendingScan && profiles.length > 0) setTab('scan');
+  }, [ready, pendingScan, profiles.length]);
+
   // Own install card after the first verdict of a session (mock 8).
   useEffect(() => {
     const onVerdict = () => {
@@ -142,6 +155,10 @@ export default function App() {
     setShowWelcome(false);
     void loadProfiles();
   };
+
+  if (SHARED_BARCODE) {
+    return <PublicProduct barcode={SHARED_BARCODE} />;
+  }
 
   if (LEGAL_PAGE) {
     return <Legal kind={LEGAL_PAGE} />;
@@ -292,6 +309,8 @@ export default function App() {
             onFlagReaction={setReactionDraft}
             onCredits={setCredits}
             onBuyCredits={goBuyCredits}
+            initialCode={pendingScan}
+            onInitialDone={() => setPendingScan(null)}
           />
         )}
         {ready && tab === 'history' && (

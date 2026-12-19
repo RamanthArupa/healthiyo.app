@@ -24,7 +24,7 @@ const OFF_FIELDS = [
   'image_front_small_url',
 ].join(',');
 
-const OBF_FIELDS = ['code', 'product_name', 'brands', 'ingredients_text', 'image_front_small_url', 'categories_tags', 'countries_tags'].join(',');
+const OBF_FIELDS = ['code', 'product_name', 'brands', 'ingredients_text', 'image_front_small_url', 'categories_tags', 'countries_tags', 'quantity'].join(',');
 
 const PRODUCT_TTL_MS = 7 * 86_400_000; // 7 days
 const SEARCH_TTL_MS = 24 * 3_600_000; // 24 hours
@@ -149,6 +149,7 @@ export function mapFood(barcode: string, p: OffProduct): ProductResult {
     ingredients,
     categories: tagList(p.categories_tags),
     countries: tagList(p.countries_tags),
+    size: quantity,
     food,
   };
 }
@@ -164,6 +165,7 @@ function mapCosmetic(barcode: string, p: OffProduct): ProductResult {
     ingredients: str(p.ingredients_text),
     categories: tagList(p.categories_tags),
     countries: tagList(p.countries_tags),
+    size: str(p.quantity),
   };
 }
 

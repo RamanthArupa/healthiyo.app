@@ -5,7 +5,8 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { onboardingFollowUps } from './onboarding';
-import { productLookup } from './product';
+import { productLookup, lookupProduct } from './product';
+import { publicProduct, publicEvent, buildPublicProduct } from './public';
 import { labelRead } from './label';
 import { scanBarcode, creditsBalance } from './scan';
 import { swapsForBarcode, markSwapTaken } from './swaps';
@@ -94,6 +95,10 @@ app.delete('/api/menus/:id', requireUser, deleteMenu);
 
 app.get('/api/public/menu/:slug', publicMenu);
 
+// Public shared-product page: no auth, per-IP limited.
+app.get('/api/public/product/:barcode', rateLimitIP(limiters.publicProduct), publicProduct);
+app.post('/api/public/events', rateLimitIP(limiters.publicEvent), publicEvent);
+
 app.post('/api/menu/:slug/unlock', requireUser, rateLimit(limiters.lookup), unlockMenu);
 
 app.use('/api', (_req, res) => {
@@ -125,19 +130,46 @@ async function menuOgTags(slug: string, origin: string): Promise<{ title: string
   return { title, tags };
 }
 
+const LIGHT_WORDS: Record<string, string> = { red: 'High', amber: 'Medium', green: 'Low' };
+
+/** Open Graph tags for a public shared product page, read server-side so WhatsApp shows a rich preview. */
+async function productOgTags(barcode: string, origin: string): Promise<{ title: string; tags: string } | null> {
+  const product = await lookupProduct(barcode);
+  if (!product) return null;
+  const pub = buildPublicProduct(product);
+  const lights = pub.lights
+    .map((l) => `${l.nutrient.charAt(0).toUpperCase()}${l.nutrient.slice(1)}: ${LIGHT_WORDS[l.band]} (${Number(l.value.toFixed(2))} g)`)
+    .join(', ');
+  const description = `${pub.brand ? `${pub.brand} · ` : ''}${lights ? `${lights} per 100 ${pub.isDrink ? 'ml' : 'g'}.` : ''} Check it for your own family.`;
+  const title = `${pub.name} · Healthiyo`;
+  const tags = [
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:title" content="${escapeHtml(title)}" />`,
+    `<meta property="og:description" content="${escapeHtml(description)}" />`,
+    `<meta property="og:url" content="${escapeHtml(`${origin}/p/${barcode}`)}" />`,
+    `<meta property="og:image" content="${escapeHtml(`${origin}/og-card.png`)}" />`,
+    `<meta property="og:image:width" content="1200" />`,
+    `<meta property="og:image:height" content="630" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+  ].join('\n    ');
+  return { title, tags };
+}
+
 if (fs.existsSync(distDir)) {
   const indexHtmlPath = path.join(distDir, 'index.html');
   app.use(express.static(distDir));
   app.use((req, res, next) => {
     if (req.method !== 'GET') return next();
     const slug = /^\/m\/([a-z0-9]{10})$/.exec(req.path)?.[1];
-    if (!slug) {
+    const productBarcode = /^\/p\/(\d{8,14})$/.exec(req.path)?.[1];
+    if (!slug && !productBarcode) {
       res.sendFile(indexHtmlPath);
       return;
     }
     void (async () => {
       try {
-        const og = await menuOgTags(slug, `${req.protocol}://${req.get('host')}`);
+        const origin = `${req.protocol}://${req.get('host')}`;
+        const og = slug ? await menuOgTags(slug, origin) : productBarcode ? await productOgTags(productBarcode, origin) : null;
         let html = await fs.promises.readFile(indexHtmlPath, 'utf8');
         if (og) {
           html = html

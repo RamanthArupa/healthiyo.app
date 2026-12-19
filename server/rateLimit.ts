@@ -12,6 +12,8 @@ export const limiters = {
   labelIP: new RateLimiter(30, 3_600_000), // 30 label reads an hour per IP
   accountDelete: new RateLimiter(3, 86_400_000), // 3 account deletions a day
   accountExport: new RateLimiter(5, 86_400_000), // 5 data exports a day
+  publicProduct: new RateLimiter(30, 60_000), // 30 public product views a minute per IP
+  publicEvent: new RateLimiter(30, 60_000), // 30 public event pings a minute per IP
 };
 
 /** Per-user rate limit middleware. Must run after requireUser. */
