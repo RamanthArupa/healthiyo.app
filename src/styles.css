@@ -12,6 +12,9 @@
   --bg: #f5f8fc;
   --card: #ffffff;
   --radius: 14px;
+  --brand-green: #42cc4a; /* logo green; decoration only, never text on white */
+  --spark: #ffb547; /* warm accent, sparkles only */
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 * {
@@ -1280,4 +1283,228 @@ textarea {
 
 .install-icon img {
   border-radius: 10px;
+}
+
+/* --- Brand motion -------------------------------------------------------- */
+/* Everything that moves lives inside prefers-reduced-motion: no-preference.
+   With reduced motion on, nothing moves: loaders show a static mark and text. */
+
+.sparkle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  margin: 0.5rem auto;
+}
+
+.sparkle-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sparkle-stage img {
+  display: block;
+  height: auto;
+}
+
+.sparkle-dots {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.sparkle-dots circle {
+  opacity: 0;
+}
+
+.sparkle-label {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.burst {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.result-card {
+  position: relative;
+  isolation: isolate;
+}
+
+.tab-wipe {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .screen {
+    animation: screen-in 180ms var(--ease) both;
+  }
+
+  .sheet {
+    animation: screen-in 180ms var(--ease) both;
+  }
+
+  @keyframes screen-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  button {
+    transition: transform 150ms var(--ease);
+  }
+
+  button:active {
+    transform: scale(0.97);
+  }
+
+  .install-backdrop {
+    animation: backdrop-in 180ms var(--ease) both;
+  }
+
+  .install-sheet {
+    animation: sheet-up 220ms var(--ease) both;
+  }
+
+  @keyframes backdrop-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+
+  .verdict-reveal {
+    animation: verdict-in 220ms var(--ease) both;
+  }
+
+  @keyframes verdict-in {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .chip-in {
+    animation: screen-in 180ms var(--ease) both;
+  }
+
+  .sparkle-dots circle {
+    animation: sparkle 1.2s var(--ease) infinite;
+  }
+
+  @keyframes sparkle {
+    0% {
+      transform: translate(0, 0) scale(0.4);
+      opacity: 0;
+    }
+    35% {
+      transform: translate(var(--dx), var(--dy)) scale(1);
+      opacity: 1;
+    }
+    70% {
+      transform: translate(var(--dx), var(--dy)) scale(0.9);
+      opacity: 0.5;
+    }
+    100% {
+      transform: translate(0, 0) scale(0.4);
+      opacity: 0;
+    }
+  }
+
+  .burst {
+    display: block;
+  }
+
+  .burst span {
+    position: absolute;
+    left: 50%;
+    top: 34px;
+    width: var(--bs);
+    height: var(--bs);
+    border-radius: 50%;
+    background: var(--bc);
+    opacity: 0;
+    animation: burst 600ms var(--ease) forwards;
+  }
+
+  @keyframes burst {
+    0% {
+      transform: translate(-50%, -50%) scale(0.4);
+      opacity: 0;
+    }
+    25% {
+      opacity: 1;
+    }
+    100% {
+      transform: translate(calc(-50% + var(--bx)), calc(-50% + var(--by))) scale(1);
+      opacity: 0;
+    }
+  }
+
+  .tab-wipe {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    z-index: 60;
+    pointer-events: none;
+    background: linear-gradient(90deg, var(--blue), var(--brand-green), var(--spark));
+    transform-origin: left center;
+    animation: tab-wipe 250ms var(--ease) both;
+  }
+
+  @keyframes tab-wipe {
+    0% {
+      transform: scaleX(0);
+      opacity: 1;
+    }
+    80% {
+      transform: scaleX(1);
+      opacity: 1;
+    }
+    100% {
+      transform: scaleX(1);
+      opacity: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sparkle-dots,
+  .burst,
+  .tab-wipe {
+    display: none;
+  }
 }

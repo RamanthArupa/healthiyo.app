@@ -5,6 +5,7 @@ import { STATUS_WORDS, STRICTNESS, buildHousehold, type HouseholdView } from '..
 import type { ProfileRow } from '../lib/profiles';
 import { fetchPublicMenu, unlockMenu } from '../lib/menus';
 import StatusIcon from './StatusIcon';
+import Sparkle from './Sparkle';
 
 interface Props {
   slug: string;
@@ -142,6 +143,7 @@ export default function PublicMenu({ slug, profiles }: Props) {
 
       {!checked && (
         <div className="card">
+          {busy && <Sparkle label="Checking the menu" />}
           <p className="hint">Check every dish against your family's allergies and triggers.</p>
           <div className="inline-row">
             <button type="button" onClick={() => void check()} disabled={busy}>

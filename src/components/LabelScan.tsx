@@ -4,6 +4,11 @@ import type { ProfileRow } from '../lib/profiles';
 import { callLabelRead, type LabelApiResponse, type LabelResponse } from '../lib/label';
 import { shrinkImage } from '../lib/image';
 import { readBarcodeFromImage } from '../lib/barcode';
+import Sparkle from './Sparkle';
+
+type Phase = 'idle' | 'reading' | 'checking' | 'verdicts';
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface Props {
   profiles: ProfileRow[];
@@ -36,6 +41,7 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
   const [photos, setPhotos] = useState<Partial<Record<SlotKind, string>>>({});
   const [barcode, setBarcode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState('');
   const [result, setResult] = useState<LabelApiResponse | null>(null);
 
@@ -62,15 +68,23 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
     }
     const code = barcode.replace(/\D/g, '');
     setBusy(true);
+    setPhase('reading');
     setError('');
     try {
       const res = await callLabelRead(images, /^\d{8,14}$/.test(code) ? code : null);
+      if (!('locked' in res) && res.escalated) {
+        setPhase('checking');
+        await wait(600);
+        setPhase('verdicts');
+        await wait(600);
+      }
       setResult(res);
       if (res.gate) onCredits(res.gate.balance);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+      setPhase('idle');
     }
   };
 
@@ -147,6 +161,12 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
           />
 
           {error && <p className="error" role="alert">{error}</p>}
+
+          {busy && (
+            <Sparkle
+              label={phase === 'checking' ? 'Double-checking' : phase === 'verdicts' ? 'Working out verdicts' : 'Reading label'}
+            />
+          )}
 
           <div className="nav-row">
             <button type="button" className="secondary" onClick={onClose} disabled={busy}>

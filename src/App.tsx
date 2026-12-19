@@ -17,6 +17,7 @@ import PublicMenu from './components/PublicMenu';
 import Legal from './components/Legal';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
 import InstallPrompt from './components/InstallPrompt';
+import Sparkle from './components/Sparkle';
 import { dismissedRecently } from './lib/install';
 import { applyUpdate, initSW, onUpdateReady } from './lib/sw';
 
@@ -46,6 +47,7 @@ export default function App() {
   const [installSeen, setInstallSeen] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
   const [updateReady, setUpdateReady] = useState(false);
+  const [wipeKey, setWipeKey] = useState(0);
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'scan', label: 'Scan' },
@@ -156,7 +158,7 @@ export default function App() {
           {!ready && (
             <div className="start-loader">
               <img src="/brand/lockup-960.png" alt="Healthiyo" width={240} />
-              <p role="status" className="hint">{status}</p>
+              <Sparkle size={72} label={status} />
             </div>
           )}
           <PublicMenu slug={MENU_SLUG} profiles={profiles} />
@@ -260,13 +262,15 @@ export default function App() {
       )}
 
       <main className="content">
+        {wipeKey > 0 && <div className="tab-wipe" key={wipeKey} aria-hidden="true" />}
         {!ready && (
           <div className="start-loader">
             <img src="/brand/lockup-960.png" alt="Healthiyo" width={240} />
-            <p role="status" className="hint">{status}</p>
+            <Sparkle size={72} label={status} />
           </div>
         )}
 
+        <div className="screen" key={tab}>
         {ready && tab === 'profiles' && (
           <Profiles
             profiles={profiles}
@@ -316,6 +320,7 @@ export default function App() {
             onShowMenus={() => setShowMenus(true)}
           />
         )}
+        </div>
 
         <footer className="attribution">
           Product data from Open Food Facts and Open Beauty Facts (ODbL). Not medical advice.
@@ -340,7 +345,12 @@ export default function App() {
             type="button"
             className={tab === t.id ? 'active' : ''}
             aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              if (t.id !== tab) {
+                setTab(t.id);
+                setWipeKey((k) => k + 1);
+              }
+            }}
           >
             {t.label}
           </button>

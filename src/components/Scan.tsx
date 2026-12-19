@@ -12,6 +12,8 @@ import { api } from '../lib/supabase';
 import { readBarcodeFromImage } from '../lib/barcode';
 import LabelScan from './LabelScan';
 import StatusIcon from './StatusIcon';
+import Sparkle from './Sparkle';
+import Burst from './Burst';
 
 type AnyVerdict = FoodVerdict | CosmeticVerdict;
 
@@ -83,6 +85,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const [result, setResult] = useState<ScanResult | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [lastCode, setLastCode] = useState('');
+  const [resultSeq, setResultSeq] = useState(0);
   const [swaps, setSwaps] = useState<SwapList | null>(null);
   const [swapsBusy, setSwapsBusy] = useState(false);
   const [swapsError, setSwapsError] = useState('');
@@ -144,6 +147,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         }
         const body = (await res.json()) as ScanResult;
         setResult(body);
+        setResultSeq((n) => n + 1);
         setSwaps(null);
         setSwapsError('');
         setTyped('');
@@ -329,7 +333,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           </button>
         </div>
 
-        {busy && <p className="hint">Looking up…</p>}
+        {busy && <Sparkle size={72} label="Looking up…" />}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -355,6 +359,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
 
       {result && (
         <article className="card result-card">
+          {household && <Burst key={resultSeq} statuses={household.cards.map((c) => c.verdict.status)} />}
           <p className="hint product-line">
             {result.product.name}
             {result.product.brand ? ` · ${result.product.brand}` : ''}
@@ -373,7 +378,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             </div>
           ) : household && verdict && activeCard ? (
             <>
-              <h2 className={`headline status-${household.strictest.status}`} role="status" aria-live="polite">
+              <h2 className={`headline status-${household.strictest.status} verdict-reveal`} role="status" aria-live="polite">
                 <span className="status-icon">
                   <StatusIcon status={household.strictest.status} />
                   {household.headline}
@@ -381,11 +386,12 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               </h2>
 
               <div className="chips" role="group" aria-label="Verdict per person">
-                {household.cards.map((c) => (
+                {household.cards.map((c, i) => (
                   <button
                     key={c.profileId}
                     type="button"
-                    className={`chip-btn person-chip${!showingEveryone && selectedId === c.profileId ? ' selected' : ''}`}
+                    className={`chip-btn person-chip chip-in${!showingEveryone && selectedId === c.profileId ? ' selected' : ''}`}
+                    style={{ animationDelay: `${i * 30}ms` }}
                     onClick={() => onSelect(!showingEveryone && selectedId === c.profileId ? 'everyone' : c.profileId)}
                   >
                     <span className={`dot status-bg-${c.verdict.status}`} aria-hidden="true" />
@@ -394,7 +400,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                 ))}
               </div>
 
-              <div className={`verdict-box status-border-${verdict.status}`}>
+              <div className={`verdict-box status-border-${verdict.status} verdict-reveal`}>
                 <p className="verdict-for">
                   {showingEveryone ? `Strictest: ${activeCard.label}` : activeCard.label} —{' '}
                   <strong className={`status-${verdict.status} status-icon`}>
@@ -452,6 +458,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                   </button>
                 </div>
               )}
+              {swapsBusy && <Sparkle size={72} label="Finding swaps" />}
               {swapsError && <p className="error" role="alert">{swapsError}</p>}
               {swaps?.blocked && <p className="hint">Swaps are blocked until the allergen panel is verified.</p>}
               {swaps && !swaps.blocked && swaps.candidates.length === 0 && (
