@@ -30,16 +30,33 @@ export function verifyWebhookSignature(rawBody: Buffer, signature: string): bool
   return safeEqualHex(expected, signature);
 }
 
-/** Adds the order's credits once using ref pay:<payment_id>. */
-async function creditPurchase(orderId: string, paymentId: string): Promise<void> {
+/** True when the payment's amount and currency equal the stored order's. */
+export function paymentMatchesOrder(
+  payment: { amount?: unknown; currency?: unknown },
+  order: { amount: unknown; currency: unknown },
+): boolean {
+  const amountOk = Number(payment.amount) === Number(order.amount);
+  const currencyOk =
+    typeof payment.currency === 'string' &&
+    payment.currency.toUpperCase() === String(order.currency ?? '').toUpperCase();
+  return amountOk && currencyOk;
+}
+
+/** Adds the order's credits once using ref pay:<payment_id>. When the webhook supplies the payment entity, its amount and currency must match the stored order. */
+async function creditPurchase(orderId: string, paymentId: string, payment?: { amount?: unknown; currency?: unknown }): Promise<void> {
   if (!admin) throw new Error('Server database is not configured');
   const { data: order, error: findError } = await admin
     .from('payment_orders')
-    .select('order_id, owner_id, credits, status, pack_id')
+    .select('order_id, owner_id, credits, status, pack_id, amount, currency')
     .eq('order_id', orderId)
     .maybeSingle();
   if (findError) throw findError;
   if (!order) return;
+
+  if (payment && !paymentMatchesOrder(payment, order)) {
+    console.warn('webhook_payment_mismatch');
+    return;
+  }
 
   const { error: ledgerError } = await admin.from('credit_ledger').upsert(
     {
@@ -192,7 +209,7 @@ export const razorpayWebhook: RequestHandler = async (req, res) => {
       event?: string;
       payload?: {
         order?: { entity?: { id?: string } };
-        payment?: { entity?: { id?: string; order_id?: string } };
+        payment?: { entity?: { id?: string; order_id?: string; amount?: unknown; currency?: unknown } };
       };
     };
     const event = body.event ?? '';
@@ -201,9 +218,10 @@ export const razorpayWebhook: RequestHandler = async (req, res) => {
       return;
     }
     const orderId = event === 'order.paid' ? body.payload?.order?.entity?.id : body.payload?.payment?.entity?.order_id;
-    const paymentId = body.payload?.payment?.entity?.id;
+    const paymentEntity = body.payload?.payment?.entity;
+    const paymentId = paymentEntity?.id;
     if (orderId && paymentId && admin) {
-      await creditPurchase(orderId, paymentId);
+      await creditPurchase(orderId, paymentId, { amount: paymentEntity?.amount, currency: paymentEntity?.currency });
     }
     res.json({ received: true });
   } catch (err) {

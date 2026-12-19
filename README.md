@@ -69,7 +69,7 @@ An organiser with a saved account publishes a menu once (up to 60 dishes, 10 men
 
 ### Supabase
 
-1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`, then `supabase/migrations/0003_events.sql`, then `supabase/migrations/0004_event_menus.sql`.
+1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`, then `supabase/migrations/0003_events.sql`, then `supabase/migrations/0004_event_menus.sql`, then `supabase/migrations/0005_scans_server_only.sql`.
 2. Under Authentication, enable anonymous sign-ins, Email (for the save-account magic link), Google, and manual linking (so a guest can save the same account). Turn on Supabase CAPTCHA (Turnstile) for anonymous sign-ups.
 3. Copy the project URL and publishable key into the env file. The secret key is server-only.
 
