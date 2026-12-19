@@ -5,6 +5,7 @@ import { callLabelRead, type LabelApiResponse, type LabelResponse } from '../lib
 import { shrinkImage } from '../lib/image';
 import { readBarcodeFromImage } from '../lib/barcode';
 import Sparkle from './Sparkle';
+import PhotoPickerSheet from './PhotoPickerSheet';
 
 type Phase = 'idle' | 'reading' | 'checking' | 'verdicts';
 
@@ -24,7 +25,7 @@ type SlotKind = 'nutrition' | 'ingredients' | 'barcode';
 const SLOTS: { kind: SlotKind; label: string }[] = [
   { kind: 'nutrition', label: 'Nutrition panel' },
   { kind: 'ingredients', label: 'Ingredients' },
-  { kind: 'barcode', label: 'Barcode (optional)' },
+  { kind: 'barcode', label: 'Barcode number (optional)' },
 ];
 
 function formatValue(v: unknown): string {
@@ -44,15 +45,18 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState('');
   const [result, setResult] = useState<LabelApiResponse | null>(null);
+  const [pickerFor, setPickerFor] = useState<SlotKind | null>(null);
 
   const onPhoto = async (kind: SlotKind, file: File | undefined) => {
     if (!file) return;
     setError('');
     try {
+      // Canvas re-encode also turns HEIC into JPEG; size limits still apply.
       const dataUrl = await shrinkImage(file);
       setPhotos((p) => ({ ...p, [kind]: dataUrl }));
       if (kind === 'barcode') {
-        const code = await readBarcodeFromImage(file).catch(() => null);
+        const blob = await (await fetch(dataUrl)).blob();
+        const code = await readBarcodeFromImage(blob).catch(() => null);
         if (code) setBarcode(code);
       }
     } catch {
@@ -105,52 +109,57 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
       : null;
 
   return (
-    <div className="sheet">
-      <div className="sheet-head">
-        <button type="button" className="link-btn" onClick={onClose}>
-          Back
+    <div className="sheet label-sheet">
+      <div className="onb-top-row">
+        <button type="button" className="back-btn" aria-label="Back" onClick={onClose}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M15 5l-7 7 7 7" />
+          </svg>
         </button>
         <span className="step-count">Photograph the label</span>
       </div>
 
       {!result && (
         <>
-          <p className="hint">Take up to 3 photos. Each is shrunk to 1280 px before it leaves your phone.</p>
+          <h1 className="label-title">Read the label</h1>
+          <p className="hint label-lead">Take up to 3 photos. Each is shrunk to 1280 px before it leaves your phone.</p>
+
           {SLOTS.map((slot) => (
-            <div key={slot.kind} className="photo-slot">
-              <label className="field-label">{slot.label}</label>
+            <div key={slot.kind} className={`label-slot${photos[slot.kind] ? ' has-photo' : ''}`}>
               {photos[slot.kind] ? (
-                <div className="photo-preview">
-                  <img src={photos[slot.kind]} alt={slot.label} />
-                  <button
-                    type="button"
-                    className="link-btn danger"
-                    onClick={() => setPhotos((p) => ({ ...p, [slot.kind]: undefined }))}
-                  >
-                    Remove
-                  </button>
-                </div>
+                <>
+                  <img className="label-thumb" src={photos[slot.kind]} alt={slot.label} />
+                  <div className="label-slot-main">
+                    <p className="label-slot-name">{slot.label}</p>
+                    <div className="inline-row">
+                      <button type="button" className="secondary" onClick={() => setPickerFor(slot.kind)}>
+                        Retake
+                      </button>
+                      <button
+                        type="button"
+                        className="link-btn danger"
+                        onClick={() => setPhotos((p) => ({ ...p, [slot.kind]: undefined }))}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </div>
+                </>
               ) : (
-                <label className="btn-file full-width">
-                  Take or choose photo
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    hidden
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      void onPhoto(slot.kind, file);
-                    }}
-                  />
-                </label>
+                <button type="button" className="label-slot-empty" onClick={() => setPickerFor(slot.kind)}>
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                    <circle cx="12" cy="13" r="3.5" />
+                  </svg>
+                  <span className="label-slot-name">{slot.label}</span>
+                  <span className="hint">Take or choose a photo</span>
+                </button>
               )}
             </div>
           ))}
 
           <label className="field-label" htmlFor="label-barcode">
-            Barcode (optional, for database check)
+            Barcode number (optional, for database check)
           </label>
           <input
             id="label-barcode"
@@ -168,16 +177,22 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
             />
           )}
 
-          <div className="nav-row">
-            <button type="button" className="secondary" onClick={onClose} disabled={busy}>
-              Cancel
-            </button>
-            <button type="button" onClick={() => void readLabel()} disabled={busy}>
+          <div className="voice-spacer" aria-hidden="true" />
+          <div className="label-cta">
+            <button type="button" className="scan-primary" onClick={() => void readLabel()} disabled={busy || !photos.ingredients}>
               {busy ? 'Reading…' : 'Read label'}
             </button>
           </div>
         </>
       )}
+
+      <PhotoPickerSheet
+        open={pickerFor !== null}
+        onClose={() => setPickerFor(null)}
+        onFile={(f) => {
+          if (pickerFor) void onPhoto(pickerFor, f);
+        }}
+      />
 
       {result && 'locked' in result && (
         <>

@@ -9,6 +9,9 @@ import type { ProfileRow } from '../lib/profiles';
 import type { ReactionDraft } from '../lib/reactions';
 import { api } from '../lib/supabase';
 import { readBarcodeFromImage } from '../lib/barcode';
+import { nextCamera, pickCamera, type CameraInfo } from '../lib/camera';
+import { shrinkImage } from '../lib/image';
+import PhotoPickerSheet from './PhotoPickerSheet';
 import { type SwapItem, type SwapList } from '../lib/swaps';
 import type { ShareInput } from '../../shared/share';
 import ShareSheet from './ShareSheet';
@@ -52,6 +55,8 @@ interface ScanResult {
   household: HouseholdView<AnyVerdict> | null;
 }
 
+const CAMERA_KEY = 'healthiyo.camera';
+
 const NUTRIENT_NAMES: Record<string, string> = {
   fat: 'Fat',
   saturates: 'Saturates',
@@ -85,6 +90,16 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const timerRef = useRef<number | null>(null);
   const busyRef = useRef(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const detectorRef = useRef<{ detect(src: CanvasImageSource): Promise<{ rawValue?: string }[]> } | null | undefined>(undefined);
+  const decodeBusyRef = useRef(false);
+  const captureRef = useRef<() => Promise<void>>(async () => {});
+  const cameraRef = useRef<{ deviceId: string | null; track: MediaStreamTrack | null }>({ deviceId: null, track: null });
+  const [cameras, setCameras] = useState<CameraInfo[]>([]);
+  const [torchOn, setTorchOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [frameReady, setFrameReady] = useState(false);
+  const [streamSeq, setStreamSeq] = useState(0);
+  const [photoPicker, setPhotoPicker] = useState(false);
 
   const stopCamera = useCallback(() => {
     if (timerRef.current !== null) {
@@ -93,10 +108,23 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
+    cameraRef.current.track = null;
     setCameraOn(false);
+    setFrameReady(false);
+    setTorchOn(false);
+    setTorchSupported(false);
   }, []);
 
   useEffect(() => stopCamera, [stopCamera]);
+
+  // Stop every track when the tab is hidden.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) stopCamera();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [stopCamera]);
 
   const lookup = useCallback(
     async (rawCode: string) => {
@@ -182,61 +210,185 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     };
   }, [result, resultSeq]);
 
+  // Attach the stream once the <video> actually exists (it only renders when cameraOn is true).
+  useEffect(() => {
+    if (!cameraOn) return;
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    if (!video || !stream) return;
+    video.srcObject = stream;
+    video.muted = true;
+    video.playsInline = true;
+    video.autoplay = true;
+
+    const startLoop = () => {
+      if (video.videoWidth <= 0) return;
+      setFrameReady(true);
+      if (timerRef.current !== null) window.clearInterval(timerRef.current);
+      timerRef.current = window.setInterval(() => void captureRef.current(), 250);
+    };
+    const onMeta = () => startLoop();
+    if (video.readyState >= 1 && video.videoWidth > 0) startLoop();
+    else video.addEventListener('loadedmetadata', onMeta, { once: true });
+    void video.play().catch(() => {});
+    return () => {
+      video.removeEventListener('loadedmetadata', onMeta);
+    };
+  }, [cameraOn, streamSeq]);
+
   const captureFrame = useCallback(async () => {
     const video = videoRef.current;
-    if (!video || video.readyState < 2 || busyRef.current) return;
-    if (!canvasRef.current) canvasRef.current = document.createElement('canvas');
-    const canvas = canvasRef.current;
-    const scale = Math.min(1, 800 / Math.max(video.videoWidth, 1));
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    if (!video || video.readyState < 2 || video.videoWidth === 0 || busyRef.current || decodeBusyRef.current) return;
+    decodeBusyRef.current = true;
     try {
-      const code = await readBarcodeFromImage(ctx.getImageData(0, 0, canvas.width, canvas.height));
-      if (code) {
+      if (!canvasRef.current) canvasRef.current = document.createElement('canvas');
+      const canvas = canvasRef.current;
+      const scale = Math.min(1, 800 / Math.max(video.videoWidth, 1));
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      let code: string | null = null;
+      if (detectorRef.current === undefined) {
+        const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect(s: CanvasImageSource): Promise<{ rawValue?: string }[]> } }).BarcodeDetector;
+        try {
+          detectorRef.current = BD ? new BD({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }) : null;
+        } catch {
+          detectorRef.current = null;
+        }
+      }
+      if (detectorRef.current) {
+        const results = await detectorRef.current.detect(canvas).catch(() => []);
+        code = results[0]?.rawValue?.replace(/\D/g, '') || null;
+      } else {
+        code = await readBarcodeFromImage(ctx.getImageData(0, 0, canvas.width, canvas.height));
+      }
+
+      if (code && /^\d{8,14}$/.test(code)) {
+        navigator.vibrate?.(50);
         stopCamera();
         void lookup(code);
       }
     } catch {
       // keep scanning
+    } finally {
+      decodeBusyRef.current = false;
     }
   }, [lookup, stopCamera]);
+  captureRef.current = captureFrame;
+
+  const listCameras = useCallback(async (): Promise<CameraInfo[]> => {
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
+      const list = devices.map((d) => ({ deviceId: d.deviceId, label: d.label }));
+      setCameras(list);
+      return list;
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const openCamera = useCallback(async (deviceId: string | null): Promise<boolean> => {
+    setError('');
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    let stream: MediaStream;
+    try {
+      const video: MediaTrackConstraints = {
+        ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } }),
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      };
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video });
+    } catch (err) {
+      const name = (err as { name?: string })?.name ?? '';
+      if (deviceId && (name === 'OverconstrainedError' || name === 'NotFoundError')) {
+        // The remembered camera is gone: fall back to facingMode.
+        return openCamera(null);
+      }
+      setCameraOn(false);
+      setFrameReady(false);
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        setError('Camera is blocked. Allow camera access for this site in your browser settings, then try again — or type the barcode below.');
+      } else {
+        setError('Camera is busy or missing. Close other camera apps, or use a photo instead.');
+      }
+      return false;
+    }
+
+    streamRef.current = stream;
+    const track = stream.getVideoTracks()[0] ?? null;
+    cameraRef.current.track = track;
+    if (track) {
+      // Continuous autofocus where the device supports it.
+      try {
+        await track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] });
+      } catch {
+        // not supported
+      }
+      const caps = (track.getCapabilities?.() ?? {}) as { torch?: boolean };
+      setTorchSupported(Boolean(caps.torch));
+      setTorchOn(false);
+      const settings = track.getSettings?.() as { deviceId?: string } | undefined;
+      cameraRef.current.deviceId = settings?.deviceId ?? deviceId ?? null;
+      if (cameraRef.current.deviceId) localStorage.setItem(CAMERA_KEY, cameraRef.current.deviceId);
+    }
+    setFrameReady(false);
+    setCameraOn(true);
+    setStreamSeq((n) => n + 1);
+    void listCameras();
+    return true;
+  }, [listCameras]);
 
   const startCamera = async () => {
-    setError('');
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      streamRef.current = stream;
-      setCameraOn(true);
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-      timerRef.current = window.setInterval(() => void captureFrame(), 300);
-    } catch {
-      stopCamera();
-      setError('Camera is blocked. Allow camera access for this site in your browser settings, then try again — or type the barcode below.');
+    unlockSpeech();
+    const remembered = localStorage.getItem(CAMERA_KEY);
+    const ok = await openCamera(remembered);
+    if (!ok) return;
+    if (!remembered) {
+      // After permission: prefer the main back camera over ultra-wide/macro/tele.
+      const list = await listCameras();
+      const preferred = pickCamera(list, null);
+      if (preferred && preferred !== cameraRef.current.deviceId) await openCamera(preferred);
     }
   };
 
-  const onPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const switchCamera = async () => {
+    const list = cameras.length > 0 ? cameras : await listCameras();
+    const next = nextCamera(list, cameraRef.current.deviceId);
+    if (next) await openCamera(next);
+  };
+
+  const toggleTorch = async () => {
+    const track = cameraRef.current.track;
+    if (!track) return;
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next } as MediaTrackConstraintSet] });
+      setTorchOn(next);
+    } catch {
+      // torch refused
+    }
+  };
+
+  const onPickedPhoto = async (file: File) => {
     unlockSpeech();
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
     setError('');
     setBusy(true);
     try {
-      const code = await readBarcodeFromImage(file);
+      // Re-encode through a canvas (also turns HEIC into JPEG) before decoding.
+      const dataUrl = await shrinkImage(file);
+      const blob = await (await fetch(dataUrl)).blob();
+      const code = await readBarcodeFromImage(blob);
       if (!code) {
         setError('No barcode found in that photo. Try again closer and brighter.');
         return;
       }
       await lookup(code);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not read that photo.');
+    } catch {
+      setError('Could not read that photo.');
     } finally {
       setBusy(false);
     }
@@ -307,101 +459,162 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
 
   return (
     <section>
-      <div className="card">
-        <div className="section-head">
-          <h2>Scan</h2>
-        </div>
+      <div className="scan-head">
+        <h1 className="scan-title">Scan</h1>
+        <p className="scan-sub">Check food or skincare for your whole family</p>
+      </div>
 
-        {cameraOn ? (
-          <div className="camera-box">
-            <video ref={videoRef} playsInline muted className="camera-video" />
-            <p className="hint">Hold the barcode inside the frame.</p>
-            <button type="button" className="secondary" onClick={stopCamera}>
-              Stop camera
+      {cameraOn ? (
+        <div className="viewfinder">
+          <video ref={videoRef} playsInline muted autoPlay className="viewfinder-video" />
+          <button type="button" className="vf-btn vf-close" aria-label="Close camera" onClick={stopCamera}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+          {cameras.length > 1 && (
+            <button type="button" className="vf-btn vf-switch" aria-label="Switch camera" onClick={() => void switchCamera()}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                <path d="M9 13a3 3 0 0 1 5-2M15 13a3 3 0 0 1-5 2" />
+              </svg>
             </button>
-          </div>
-        ) : (
-          <div className="inline-row">
+          )}
+          {torchSupported && (
             <button
               type="button"
+              className={`vf-btn vf-torch${torchOn ? ' on' : ''}`}
+              aria-label={torchOn ? 'Turn torch off' : 'Turn torch on'}
+              aria-pressed={torchOn}
+              onClick={() => void toggleTorch()}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M13 3L5 14h6l-1 7 8-11h-6z" />
+              </svg>
+            </button>
+          )}
+          <div className="vf-guide" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+          </div>
+          {frameReady && <div className="vf-line" aria-hidden="true" />}
+          {!frameReady && (
+            <div className="vf-loading">
+              <Sparkle size={72} label="Starting camera..." />
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="scan-actions">
+          <button
+            type="button"
+            className="scan-primary"
+            onClick={() => {
+              unlockSpeech();
+              void startCamera();
+            }}
+            disabled={busy}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+              <circle cx="12" cy="13" r="3.5" />
+            </svg>
+            Scan barcode
+          </button>
+
+          <div className="scan-row2">
+            <button
+              type="button"
+              className="scan-secondary"
               onClick={() => {
                 unlockSpeech();
-                void startCamera();
+                setPhotoPicker(true);
               }}
               disabled={busy}
             >
-              Scan with camera
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <path d="M3 16l5-5 4 4 3-3 6 6" />
+              </svg>
+              Barcode photo
             </button>
-            <label className="secondary btn-file">
-              Photo
-              <input type="file" accept="image/*" capture="environment" onChange={(e) => void onPhoto(e)} hidden />
-            </label>
+            <button
+              type="button"
+              className="scan-secondary"
+              onClick={() => {
+                unlockSpeech();
+                setLabelMode(true);
+              }}
+              disabled={busy}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 5h16v14H4z" />
+                <path d="M8 9h8M8 13h5" />
+              </svg>
+              Read the label
+            </button>
           </div>
-        )}
+          <p className="hint scan-helper">Already took a picture of the barcode? Use it here.</p>
 
-        <div className="inline-row">
-          <input
-            inputMode="numeric"
-            placeholder="Type a barcode number"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+          <div className="scan-divider" role="separator">
+            <span>or type the number</span>
+          </div>
+
+          <div className="scan-typed">
+            <input
+              inputMode="numeric"
+              placeholder="Barcode number"
+              aria-label="Barcode number"
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  unlockSpeech();
+                  void lookup(typed);
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="scan-check"
+              onClick={() => {
                 unlockSpeech();
                 void lookup(typed);
-              }
-            }}
-          />
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              unlockSpeech();
-              void lookup(typed);
-            }}
-            disabled={busy}
-          >
-            Go
-          </button>
+              }}
+              disabled={busy}
+            >
+              Check
+            </button>
+          </div>
         </div>
+      )}
 
-        <div className="inline-row">
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              unlockSpeech();
-              setLabelMode(true);
-            }}
-            disabled={busy}
-          >
+      {busy && <Sparkle size={72} label="Looking up…" />}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+          {lastCode && (
+            <>
+              {' '}
+              <button type="button" className="link-btn inline-link" onClick={() => void lookup(lastCode)}>
+                Try again
+              </button>
+            </>
+          )}
+        </p>
+      )}
+      {notFound && (
+        <p className="hint" role="status">
+          We don't know this barcode yet.{' '}
+          <button type="button" className="link-btn inline-link" onClick={() => setLabelMode(true)}>
             Photograph the label
           </button>
-        </div>
+        </p>
+      )}
 
-        {busy && <Sparkle size={72} label="Looking up…" />}
-        {error && (
-          <p className="error" role="alert">
-            {error}
-            {lastCode && (
-              <>
-                {' '}
-                <button type="button" className="link-btn inline-link" onClick={() => void lookup(lastCode)}>
-                  Try again
-                </button>
-              </>
-            )}
-          </p>
-        )}
-        {notFound && (
-          <p className="hint" role="status">
-            We don't know this barcode yet.{' '}
-            <button type="button" className="link-btn inline-link" onClick={() => setLabelMode(true)}>
-              Photograph the label
-            </button>
-          </p>
-        )}
-      </div>
+      <PhotoPickerSheet open={photoPicker} onClose={() => setPhotoPicker(false)} onFile={(f) => void onPickedPhoto(f)} />
 
       {result && (
         <article className="card result-card">
