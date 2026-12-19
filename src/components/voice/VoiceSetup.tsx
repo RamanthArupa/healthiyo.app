@@ -56,6 +56,10 @@ interface Props {
   onSwitchToTap: () => void;
   /** The account display name: redacted from model calls alongside nicknames. */
   extraNicknames?: string[];
+  /** The overlay owns the nav layer; voice setup does not register its own. */
+  layerActive?: boolean;
+  /** The overlay's close (X) calls this. */
+  registerClose?: (close: () => void) => void;
 }
 
 interface PersonDraft extends VoicePerson {
@@ -71,7 +75,7 @@ function blankPerson(): PersonDraft {
   return { label: '', data: emptyProfileData('adult'), transcript: [] };
 }
 
-export default function VoiceSetup({ onDone, onCancel, onSwitchToTap, extraNicknames }: Props) {
+export default function VoiceSetup({ onDone, onCancel, onSwitchToTap, extraNicknames, layerActive, registerClose }: Props) {
   const [phase, setPhase] = useState<Phase>('start');
   const [persons, setPersons] = useState<PersonDraft[]>([blankPerson()]);
   const [session, setSession] = useState<VoiceSessionState>(startVoiceSession());
@@ -614,10 +618,15 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap, extraNickn
   const requestClose = useBackLayer({
     id: 'voice-setup',
     kind: 'screen',
-    active: true,
+    active: layerActive !== false,
     onClose: cancelAll,
     isDirty: () => !savedRef.current && phase !== 'start' && persons.some((p) => p.label.trim() !== '' || p.transcript.length > 0),
   });
+
+  useEffect(() => {
+    registerClose?.(requestClose);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /** Back arrow: previous question within the interview; closes from the start screen. */
   const goBack = () => {

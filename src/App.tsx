@@ -4,7 +4,7 @@ import { api, ensureUser, supabase } from './lib/supabase';
 import { listProfiles, type ProfileRow } from './lib/profiles';
 import { listReactions, type ReactionDraft, type ScanRow } from './lib/reactions';
 import { splitLabelIngredients, type ReactionRecord } from '../shared/reactions';
-import Onboarding from './components/Onboarding';
+import OnboardingOverlay from './components/OnboardingOverlay';
 import Profiles from './components/Profiles';
 import Scan from './components/Scan';
 import History from './components/History';
@@ -54,7 +54,7 @@ export default function App() {
   const [reactions, setReactions] = useState<ReactionRecord[]>([]);
   const [selectedId, setSelectedId] = useState<string>('everyone');
   const [editing, setEditing] = useState<ProfileRow | 'new' | null>(null);
-  const [showVoice, setShowVoice] = useState(false);
+  const [overlayMode, setOverlayMode] = useState<'tap' | 'voice'>('tap');
   const [onboardKey, setOnboardKey] = useState(0);
   const [reactionDraft, setReactionDraft] = useState<ReactionDraft | null>(null);
   const [showComingSoon, setShowComingSoon] = useState(false);
@@ -244,6 +244,12 @@ export default function App() {
     setWipeKey((k) => k + 1);
   };
 
+  const openOnboarding = (mode: 'tap' | 'voice' = 'tap') => {
+    setOnboardKey((k) => k + 1);
+    setOverlayMode(mode);
+    setEditing('new');
+  };
+
   /** After sign-in / sign-out: drop in-memory data first so nothing stale shows, then reload. */
   const onAccountSwitched = () => {
     setProfiles([]);
@@ -270,6 +276,10 @@ export default function App() {
 
   const afterWelcome = () => {
     setShowWelcome(false);
+    if (profiles.length === 0) {
+      showToast('Add your family first, it takes a minute');
+      openOnboarding('tap');
+    }
     void loadProfiles();
   };
 
@@ -324,59 +334,6 @@ export default function App() {
           <PublicMenu slug={menuSlug} profiles={profiles} onBack={MENU_SLUG ? () => nav.requestClose('deep-link') : closeMenuLayer} />
         </main>
       </div>
-    );
-  }
-
-  if (showVoice) {
-    return (
-      <VoiceSetup
-        extraNicknames={[((user?.user_metadata ?? {}) as { display_name?: string; full_name?: string }).display_name, ((user?.user_metadata ?? {}) as { display_name?: string; full_name?: string }).full_name].filter((x): x is string => Boolean(x && x.trim()))}
-        onDone={() => {
-          setShowVoice(false);
-          void loadProfiles();
-        }}
-        onCancel={() => setShowVoice(false)}
-        onSwitchToTap={() => {
-          setShowVoice(false);
-          setOnboardKey((k) => k + 1);
-          setEditing('new');
-        }}
-      />
-    );
-  }
-
-  if (editing) {
-    return (
-      <Onboarding
-        key={editing === 'new' ? onboardKey : `edit-${editing.id}`}
-        initial={editing === 'new' ? null : editing}
-        presetSelfName={editing === 'new' ? (presetSelf ?? undefined) : undefined}
-        onCancel={() => {
-          setEditing(null);
-          setPresetSelf(null);
-        }}
-        onDeleted={(id) => {
-          if (selectedId === id) setSelectedId('everyone');
-        }}
-        selfProfile={profiles.find((p) => p.is_self) ?? null}
-        onSaved={({ id, label }) => {
-          setEditing(null);
-          setPresetSelf(null);
-          switchTab('profiles');
-          showToast(`${label} saved`);
-          if (id) {
-            setHighlightId(id);
-            window.setTimeout(() => setHighlightId(null), 1000);
-          }
-          void loadProfiles();
-        }}
-        onSavedAnother={() => {
-          setOnboardKey((k) => k + 1);
-          setPresetSelf(null);
-          setEditing('new');
-          void loadProfiles();
-        }}
-      />
     );
   }
 
@@ -577,7 +534,7 @@ export default function App() {
               onEdit={(p) => setEditing(p)}
               onChanged={refreshAll}
               onLogHomemade={(profileId) => setReactionDraft({ profileId, foodName: '', source: 'homemade' })}
-              onVoiceSetup={() => setShowVoice(true)}
+              onVoiceSetup={() => openOnboarding('voice')}
               onDeleted={(id) => {
                 if (selectedId === id) setSelectedId('everyone');
               }}
@@ -599,6 +556,10 @@ export default function App() {
               onInitialDone={() => setPendingScan(null)}
               onOpenMenu={(slug) => setMenuSlug(slug)}
               active={tab === 'scan'}
+              onNoProfiles={() => {
+                showToast('Add your family first, it takes a minute');
+                openOnboarding('tap');
+              }}
             />
           </div>
         )}
@@ -623,7 +584,7 @@ export default function App() {
               onCreditsChanged={() => void loadCredits()}
               onAccountSwitched={onAccountSwitched}
               onGoProfiles={() => switchTab('profiles')}
-              onVoiceSetup={() => setShowVoice(true)}
+              onVoiceSetup={() => openOnboarding('voice')}
               onHistoryCleared={() => {
                 refreshAll();
               }}
@@ -634,6 +595,7 @@ export default function App() {
               onEditSelf={(p) => {
                 setTab('profiles');
                 setOnboardKey((k) => k + 1);
+                setOverlayMode('tap');
                 setEditing(p);
               }}
               onAddSelf={(firstName) => {
@@ -676,6 +638,51 @@ export default function App() {
           </button>
         ))}
       </nav>
+
+      {editing !== null && (
+        <OnboardingOverlay
+          startMode={overlayMode}
+          initial={editing === 'new' ? null : editing}
+          presetSelfName={editing === 'new' ? (presetSelf ?? undefined) : undefined}
+          selfProfile={profiles.find((p) => p.is_self) ?? null}
+          user={user}
+          onSavedTap={({ id, label }) => {
+            setEditing(null);
+            setPresetSelf(null);
+            switchTab('profiles');
+            showToast(`${label} saved`);
+            if (id) {
+              setHighlightId(id);
+              window.setTimeout(() => setHighlightId(null), 1000);
+            }
+            void loadProfiles();
+          }}
+          onSavedAnother={() => {
+            setOnboardKey((k) => k + 1);
+            setPresetSelf(null);
+            setEditing('new');
+            void loadProfiles();
+          }}
+          onDeleted={(id) => {
+            if (selectedId === id) setSelectedId('everyone');
+          }}
+          onCancelTap={() => {
+            setEditing(null);
+            setPresetSelf(null);
+          }}
+          onDoneVoice={(persons) => {
+            setEditing(null);
+            setPresetSelf(null);
+            switchTab('profiles');
+            showToast(`${persons.length} ${persons.length === 1 ? 'person' : 'people'} saved`);
+            void loadProfiles();
+          }}
+          onCancelVoice={() => {
+            setEditing(null);
+            setPresetSelf(null);
+          }}
+        />
+      )}
     </div>
   );
 }

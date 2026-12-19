@@ -17,8 +17,8 @@ export default function DiscardDialog() {
 
   return (
     <Sheet onClose={() => nav.keepEditing()} label="Discard changes?" className="discard-sheet">
-      <p className="fallback-title">Discard changes?</p>
-      <p className="hint">What you've entered on this screen will be lost.</p>
+      <p className="fallback-title">Discard this person?</p>
+      <p className="hint">What you've entered here will be lost.</p>
       <button type="button" className="scan-primary" onClick={() => nav.keepEditing()}>
         Keep editing
       </button>

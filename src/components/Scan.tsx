@@ -47,6 +47,8 @@ interface Props {
   onOpenMenu?: (slug: string) => void;
   /** False while another tab is showing: the camera stops. */
   active?: boolean;
+  /** Tapping Scan with no profiles yet: open the onboarding overlay. */
+  onNoProfiles?: () => void;
 }
 
 interface ScanProduct {
@@ -90,7 +92,7 @@ interface FallbackState {
 
 const NO_FIND_SECONDS = 12;
 
-export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits, initialCode, onInitialDone, onOpenMenu, active }: Props) {
+export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits, initialCode, onInitialDone, onOpenMenu, active, onNoProfiles }: Props) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -676,6 +678,10 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             onClick={() => {
               unlockSpeech();
               hideDemo();
+              if (profiles.length === 0) {
+                onNoProfiles?.();
+                return;
+              }
               if (cameraUnavailable) pickFromGallery();
               else setEntryOpen(true);
             }}
@@ -687,6 +693,9 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             </svg>
             Scan
           </button>
+          {profiles.length === 0 && (
+            <p className="hint scan-helper">Add your family first, it takes a minute</p>
+          )}
           {cameraUnavailable && (
             <div className="camera-unavailable-note">
               <p className="hint">Camera isn't available, so choose a photo of the barcode or QR code.</p>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { listNotifyMe, setNotifyMe } from '../lib/events';
 import { useBackLayer } from '../lib/useBackLayer';
-import BackButton from './BackButton';
+import PageHeader from './ui/PageHeader';
 
 interface Props {
   onClose: () => void;
@@ -49,10 +49,7 @@ export default function ComingSoon({ onClose }: Props) {
 
   return (
     <div className="sheet">
-      <div className="sheet-head">
-        <BackButton onClick={close} />
-        <span className="step-count">Coming soon</span>
-      </div>
+      <PageHeader title="Coming soon" onBack={close} />
 
       <div className="card">
         <h2>Coming soon</h2>

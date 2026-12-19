@@ -13,7 +13,7 @@ import {
 } from '../lib/menus';
 import { whatsappShare } from '../lib/share';
 import { useBackLayer } from '../lib/useBackLayer';
-import BackButton from './BackButton';
+import PageHeader from './ui/PageHeader';
 
 interface Props {
   user: User | null;
@@ -171,9 +171,9 @@ export default function EventMenus({ user, onClose }: Props) {
 
   return (
     <div className="sheet">
-      <div className="sheet-head">
-        <BackButton
-          onClick={() => {
+      <PageHeader
+        title="Event menus"
+        onBack={() => {
             if (draft && qrSvg) {
               setDraft(null);
               setQrSvg('');
@@ -185,8 +185,6 @@ export default function EventMenus({ user, onClose }: Props) {
             }
           }}
         />
-        <span className="step-count">Event menus</span>
-      </div>
 
       {error && <p className="error" role="alert">{error}</p>}
 

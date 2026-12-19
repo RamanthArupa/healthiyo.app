@@ -19,6 +19,7 @@ import { useBackLayer } from '../lib/useBackLayer';
 import { getPreferredVoiceName, isMuted, listEnglishVoices, setMuted, setPreferredVoiceName, speakSample } from '../lib/speech';
 import { showToast } from '../lib/toast';
 import BackButton from './BackButton';
+import PageHeader from './ui/PageHeader';
 import Sheet from './Sheet';
 import { api, ensureUser, supabase } from '../lib/supabase';
 
@@ -866,10 +867,7 @@ export default function Account({
     };
     return (
       <div className="sheet settings-sub-screen">
-        <div className="sheet-head">
-          <BackButton onClick={closeActive} />
-          <span className="step-count">{titles[view]}</span>
-        </div>
+        <PageHeader title={titles[view]} onBack={closeActive} />
         {view === 'credit-history' && <CreditHistoryScreen />}
         {view === 'voice' && <VoiceScreen />}
         {view === 'verdicts' && <VerdictsScreen />}

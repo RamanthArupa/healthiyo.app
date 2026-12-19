@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { clearOnboardingDraft, loadOnboardingDraft, saveOnboardingDraft } from '../lib/onboardingDraft';
 import { useBackLayer } from '../lib/useBackLayer';
 import {
   AGE_BANDS,
@@ -42,6 +43,10 @@ interface Props {
   startStep?: number;
   /** Account "Add yourself to the family": prefill nickname and turn This is me on. */
   presetSelfName?: string;
+  /** The overlay owns the nav layer; the form does not register its own. */
+  layerActive?: boolean;
+  /** The overlay's close (X) calls this. */
+  registerClose?: (close: () => void) => void;
   /** Injected in tests. */
   services?: OnboardingServices;
 }
@@ -97,15 +102,16 @@ function optionLabel(q: FollowUpQuestion, opt: string): string {
   return GOAL_LABELS[opt as keyof typeof GOAL_LABELS] ?? opt;
 }
 
-export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel, onDeleted, selfProfile, startStep, presetSelfName, services }: Props) {
+export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel, onDeleted, selfProfile, startStep, presetSelfName, layerActive, registerClose, services }: Props) {
   const svc = services ?? defaultOnboardingServices;
   const createProfile = svc.createProfile;
   const updateProfile = svc.updateProfile;
   const claimSelf = svc.claimSelf;
-  const [label, setLabel] = useState(initial?.label ?? presetSelfName ?? '');
-  const [data, setData] = useState<ProfileData>(initial?.data ?? emptyProfileData('adult_30_44'));
+  const draft = initial === null && !presetSelfName ? loadOnboardingDraft() : null;
+  const [label, setLabel] = useState(initial?.label ?? presetSelfName ?? draft?.label ?? '');
+  const [data, setData] = useState<ProfileData>(initial?.data ?? draft?.data ?? emptyProfileData('adult_30_44'));
   const [step, setStep] = useState(startStep ?? 0);
-  const [isSelf, setIsSelf] = useState(initial?.is_self === true || Boolean(presetSelfName));
+  const [isSelf, setIsSelf] = useState(initial?.is_self === true || Boolean(presetSelfName) || draft?.isSelf === true);
   const [confirmSelf, setConfirmSelf] = useState(false);
   const otherSelf = selfProfile && selfProfile.id !== initial?.id ? selfProfile : null;
   const [triggerInput, setTriggerInput] = useState('');
@@ -118,12 +124,22 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
   const [confirmDel, setConfirmDel] = useState(false);
   useBackLayer({ id: 'delete-profile-edit', kind: 'dialog', active: confirmDel, onClose: () => setConfirmDel(false) });
   const initialDataRef = useRef(initial?.data ?? emptyProfileData('adult_30_44'));
+  useEffect(() => {
+    registerClose?.(requestClose);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Draft survives an accidental refresh; only for new profiles.
+  useEffect(() => {
+    if (initial !== null) return;
+    if (savedRef.current) return;
+    saveOnboardingDraft({ label, data, isSelf, step });
+  }, [label, data, isSelf, step]);
   // Saved on purpose: no discard prompt for the close that follows a save.
   const savedRef = useRef(false);
   const requestClose = useBackLayer({
     id: 'onboarding',
     kind: 'screen',
-    active: true,
+    active: layerActive !== false,
     onClose: onCancel,
     isDirty: () =>
       !savedRef.current &&
@@ -277,6 +293,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
       // Only one "This is me" per owner: clear the old one first, then set this one.
       if (isSelf) await claimSelf(savedId);
       savedRef.current = true;
+      clearOnboardingDraft();
       if (another) onSavedAnother();
       else onSaved({ id: savedId, label: label.trim() });
     } catch (err) {
@@ -683,6 +700,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel,
             setConfirmDel(false);
             onDeleted?.(id);
             savedRef.current = true;
+            clearOnboardingDraft();
             onSaved({ id, label: initial.label });
           }}
         />
