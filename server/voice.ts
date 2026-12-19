@@ -85,9 +85,11 @@ export const voiceTranscribe: RequestHandler = async (req, res) => {
     };
     // The audio-prod direct host is tried first; if it refuses, the standard Fireworks inference base is tried too.
     const bases = baseUrl === DEFAULT_ASR_BASE ? [baseUrl, 'https://api.fireworks.ai/inference/v1'] : [baseUrl];
+    // A base that already ends in /v1 (e.g. https://api.fireworks.ai/inference/v1) gets /audio/translations appended.
+    const endpointFor = (base: string) => `${base.replace(/\/+$/, '')}${/\/v1$/.test(base) ? '' : '/v1'}/audio/translations`;
     let resAsr: Response | null = null;
     for (const base of bases) {
-      const attempt = await fetch(`${base}/v1/audio/translations`, {
+      const attempt = await fetch(endpointFor(base), {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}` },
         body: buildForm(),
