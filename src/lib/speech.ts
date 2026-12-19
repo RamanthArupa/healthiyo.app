@@ -77,3 +77,92 @@ export function speak(text: string, handlers: SpeakHandlers = {}): void {
 export function cancel(): void {
   synth()?.cancel();
 }
+
+// ---------------------------------------------------------------------------
+// Browser speech recognition (fallback when the server Whisper call is not
+// available, e.g. no OpenAI-compatible ASR key). Chrome/Edge only.
+// ---------------------------------------------------------------------------
+
+interface RecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onresult: ((e: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+type RecognitionCtor = new () => RecognitionLike;
+
+function recognitionCtor(): RecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as { SpeechRecognition?: RecognitionCtor; webkitSpeechRecognition?: RecognitionCtor };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+export function browserSpeechAvailable(): boolean {
+  return recognitionCtor() !== null;
+}
+
+export interface BrowserListenHandlers {
+  onFinal: (text: string) => void;
+  onError: (message: string) => void;
+  onEnd: () => void;
+}
+
+/** One spoken answer via the browser's speech recognition. Returns a stop function. */
+export function listenWithBrowser(lang: string, handlers: BrowserListenHandlers): () => void {
+  const Ctor = recognitionCtor();
+  if (!Ctor) {
+    handlers.onError('Voice is not available in this browser. Type the answer instead.');
+    handlers.onEnd();
+    return () => {};
+  }
+  const rec = new Ctor();
+  rec.lang = lang;
+  rec.interimResults = false;
+  rec.continuous = false;
+  rec.maxAlternatives = 1;
+  let finalText = '';
+  let ended = false;
+  rec.onresult = (e) => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) finalText += r[0].transcript;
+    }
+  };
+  rec.onerror = (e) => {
+    const code = e.error ?? '';
+    const msg =
+      code === 'not-allowed' || code === 'service-not-allowed'
+        ? 'Microphone is blocked. Allow the microphone or type the answer.'
+        : code === 'no-speech'
+          ? "I didn't catch that. Try again or type it."
+          : 'Voice recognition failed. Try again or type it.';
+    handlers.onError(msg);
+  };
+  rec.onend = () => {
+    if (ended) return;
+    ended = true;
+    if (finalText.trim()) handlers.onFinal(finalText.trim());
+    handlers.onEnd();
+  };
+  try {
+    rec.start();
+  } catch {
+    handlers.onError('Voice recognition could not start. Try again or type it.');
+    handlers.onEnd();
+    return () => {};
+  }
+  return () => {
+    try {
+      rec.stop();
+    } catch {
+      // already stopped
+    }
+  };
+}

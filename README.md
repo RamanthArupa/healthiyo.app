@@ -113,7 +113,7 @@ Copy `.env.example` to `.env` and fill in:
 
 - Supabase: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`
 - Models: `LLM_BASE_URL`, `LLM_API_KEY`, `MODEL_LABEL`, `MODEL_LABEL_ESCALATE`, `MODEL_ONBOARDING`
-- Voice setup (Fireworks Whisper translation, uses `LLM_API_KEY`): `ASR_BASE_URL` (default `https://audio-prod.us-virginia-1.direct.fireworks.ai`), `ASR_MODEL` (default `whisper-v3`)
+- Voice setup (Whisper translation): `ASR_BASE_URL` (default `https://audio-prod.us-virginia-1.direct.fireworks.ai`), `ASR_MODEL` (default `whisper-v3`), optional `ASR_API_KEY` (defaults to `LLM_API_KEY`). Fireworks retired its dedicated Whisper endpoint; point these at any OpenAI-compatible Whisper host (e.g. `https://api.openai.com` / `whisper-1`, or Groq `https://api.groq.com/openai` / `whisper-large-v3`). When the server cannot transcribe, the browser's own speech recognition is used as a fallback.
 - Payments: `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `PAY_CURRENCY`
 - Other: `OFF_USER_AGENT`, `SPONSORED_ENABLED` (off — sponsored swap placements), `SPONSORED_BARCODES` (comma-separated barcodes tagged Sponsored and moved ahead of equal-rank swaps when enabled; never affects qualification)
 - Browser: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`

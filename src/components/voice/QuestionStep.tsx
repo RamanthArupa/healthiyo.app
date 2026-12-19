@@ -24,6 +24,7 @@ interface Props {
   onContinue: () => void;
   /** Tap control for this question (Type / Fix this / fallback). */
   tapControl?: ReactNode;
+  listeningNote?: string;
 }
 
 const BARS = 10;
@@ -44,6 +45,7 @@ export default function QuestionStep({
   onFix,
   onContinue,
   tapControl,
+  listeningNote,
 }: Props) {
   return (
     <div className="voice-step">
@@ -54,7 +56,7 @@ export default function QuestionStep({
       {heard && (
         <>
           <p className="hint voice-heard-tag">
-            You · {heard.language ? `${heard.language}, ` : ''}shown in English
+            {heard.language ? `You · ${heard.language}, shown in English` : 'You'}
           </p>
           <div className="voice-bubble voice-bubble-user">{heard.text}</div>
         </>
@@ -70,7 +72,7 @@ export default function QuestionStep({
               return <span key={i} style={{ height: `${height}px` }} />;
             })}
           </div>
-          <p className="hint">Listening… tap the mic to stop</p>
+          <p className="hint">{listeningNote ?? 'Listening… tap the mic to stop'}</p>
         </div>
       )}
 

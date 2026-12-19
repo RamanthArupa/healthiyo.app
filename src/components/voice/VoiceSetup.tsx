@@ -37,7 +37,7 @@ import {
 import { api } from '../../lib/supabase';
 import { createProfile } from '../../lib/profiles';
 import { blobToBase64, encodeWav, resampleTo16k, rmsLevel } from '../../lib/audio';
-import { cancel as cancelSpeech, speak } from '../../lib/speech';
+import { browserSpeechAvailable, cancel as cancelSpeech, listenWithBrowser, speak } from '../../lib/speech';
 import StartStep from './StartStep';
 import QuestionStep, { type NotedChip } from './QuestionStep';
 import ConfirmStep, { type VoicePerson } from './ConfirmStep';
@@ -81,7 +81,9 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
   const [loadingFollowUps, setLoadingFollowUps] = useState(false);
   const [saving, setSaving] = useState(false);
   const [triggerInput, setTriggerInput] = useState('');
+  const [browserListening, setBrowserListening] = useState(false);
   const pendingSessionRef = useRef<VoiceSessionState | null>(null);
+  const browserStopRef = useRef<(() => void) | null>(null);
 
   // Recording refs
   const streamRef = useRef<MediaStream | null>(null);
@@ -145,6 +147,37 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
     recorderRef.current = null;
     setLevel(0);
   }, []);
+
+  /**
+   * The server Whisper call is preferred; when it is unavailable (no
+   * OpenAI-compatible ASR key — Fireworks retired its Whisper endpoint) fall
+   * back to the browser's built-in speech recognition.
+   */
+  const fallbackToBrowser = useCallback(
+    (reason: string) => {
+      if (!browserSpeechAvailable()) {
+        setError(reason);
+        return;
+      }
+      setError('');
+      setBrowserListening(true);
+      setListening(true);
+      const lang = navigator.language && navigator.language.toLowerCase().startsWith('en') ? navigator.language : 'en-GB';
+      browserStopRef.current = listenWithBrowser(lang, {
+        onFinal: (text) => {
+          void handleAnswer(text, null);
+        },
+        onError: (msg) => setError(msg),
+        onEnd: () => {
+          setBrowserListening(false);
+          setListening(false);
+          browserStopRef.current = null;
+        },
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [persons, personIndex, currentQuestion, condStage],
+  );
 
   useEffect(
     () => () => {
@@ -305,7 +338,9 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
       const res = await api('/api/voice/transcribe', { method: 'POST', body: JSON.stringify({ audio }) });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        throw new Error(body.error ?? 'Could not transcribe the audio, try again');
+        setBusy(false);
+        fallbackToBrowser(body.error ?? 'Could not transcribe the audio, try again');
+        return;
       }
       const { text, language } = (await res.json()) as { text: string; language: string | null };
       if (!text || !text.trim()) {
@@ -313,8 +348,10 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
         return;
       }
       await handleAnswer(text.trim(), language);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not transcribe the audio, try again');
+    } catch {
+      setBusy(false);
+      fallbackToBrowser('Could not transcribe the audio, try again');
+      return;
     } finally {
       setBusy(false);
     }
@@ -322,6 +359,10 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
   }, [cleanupMedia, persons, personIndex, currentQuestion, condStage]);
 
   const stopListening = useCallback(() => {
+    if (browserStopRef.current) {
+      browserStopRef.current();
+      return;
+    }
     if (tickRef.current !== null) {
       window.clearTimeout(tickRef.current);
       tickRef.current = null;
@@ -756,6 +797,7 @@ export default function VoiceSetup({ onDone, onCancel, onSwitchToTap }: Props) {
               onFix={() => setTapOpen(true)}
               onContinue={onContinue}
               tapControl={renderTapControl()}
+              listeningNote={browserListening ? 'Listening (browser speech)… tap the mic to stop' : undefined}
             />
             {showConditionsContext && (
               <p className="hint voice-extra-prompt">Then: {conditionPrompts(person.data.ageBand, person.data.conditions).slice(1).join(' ')}</p>
