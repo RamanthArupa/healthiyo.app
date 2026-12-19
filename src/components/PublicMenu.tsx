@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ALLERGY_LABELS } from '../../shared/profile';
-import { checkDish, type DishCheck, type MenuDish, type PublicMenu as PublicMenuData } from '../../shared/menuCheck';
+import { checkDish, type DishCheck, type MenuDish, type PublicMenu as LegacyMenu } from '../../shared/menuCheck';
+import type { MenuSnapshot } from '../../shared/menuProvider';
 import { STATUS_WORDS, STRICTNESS, buildHousehold, type HouseholdView } from '../../shared/household';
 import type { ProfileRow } from '../lib/profiles';
 import { fetchPublicMenu, unlockMenu } from '../lib/menus';
@@ -8,22 +9,84 @@ import StatusIcon from './StatusIcon';
 import Sparkle from './Sparkle';
 import { unlockSpeech } from '../lib/speech';
 
-interface Props {
-  slug: string;
-  profiles: ProfileRow[];
+type SnapshotMenu = MenuSnapshot & { slug: string; publishedAt: string };
+type MenuData = LegacyMenu | SnapshotMenu;
+
+function isSnapshot(m: MenuData): m is SnapshotMenu {
+  return (m as { format?: string }).format === 'healthiyo-menu/v1';
 }
 
-interface DishView {
+interface ViewDish {
+  section: string;
   dish: MenuDish;
-  household: HouseholdView<DishCheck> | null;
+  description: string | null;
+  dietTags: string[];
+  kcal: number | null;
+  canBeMadeWithout: string[];
+}
+
+function normaliseDishes(menu: MenuData): ViewDish[] {
+  if (!isSnapshot(menu)) {
+    return menu.dishes.map((dish) => ({ section: 'Menu', dish, description: null, dietTags: [], kcal: null, canBeMadeWithout: [] }));
+  }
+  const out: ViewDish[] = [];
+  for (const sec of menu.sections) {
+    for (const d of sec.dishes) {
+      out.push({
+        section: sec.title,
+        dish: { name: d.name, ingredients: d.ingredients_text ?? '', contains: d.contains, mayContain: d.may_contain },
+        description: d.description,
+        dietTags: d.diet_tags,
+        kcal: d.kcal_per_serving,
+        canBeMadeWithout: d.can_be_made_without,
+      });
+    }
+  }
+  return out;
+}
+
+function sectionTitles(dishes: ViewDish[]): string[] {
+  return [...new Set(dishes.map((d) => d.section))];
 }
 
 function allergenNames(keys: string[]): string {
   return keys.map((k) => ALLERGY_LABELS[k as keyof typeof ALLERGY_LABELS] ?? k).join(', ');
 }
 
+const KIND_LABELS: Record<string, string> = {
+  restaurant: 'Restaurant',
+  caterer: 'Caterer',
+  hotel: 'Hotel',
+  event_venue: 'Event venue',
+  school: 'School',
+  airline: 'Airline',
+  cloud_kitchen: 'Cloud kitchen',
+  other: 'Kitchen',
+};
+
+function updatedAgo(iso: string): string {
+  const ms = Date.now() - Date.parse(iso);
+  if (!Number.isFinite(ms) || ms < 0) return '';
+  const mins = Math.round(ms / 60000);
+  if (mins < 1) return 'Updated just now';
+  if (mins < 60) return `Updated ${mins} min ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 48) return `Updated ${hours} h ago`;
+  return `Updated ${Math.round(hours / 24)} d ago`;
+}
+
+interface Props {
+  slug: string;
+  profiles: ProfileRow[];
+}
+
+interface DishView {
+  item: ViewDish;
+  household: HouseholdView<DishCheck> | null;
+}
+
 export default function PublicMenu({ slug, profiles }: Props) {
-  const [menu, setMenu] = useState<PublicMenuData | null>(null);
+  const [menu, setMenu] = useState<MenuData | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -95,12 +158,18 @@ export default function PublicMenu({ slug, profiles }: Props) {
     );
   }
 
+  const snapshot: SnapshotMenu | null = isSnapshot(menu) ? menu : null;
+  const legacy: LegacyMenu | null = isSnapshot(menu) ? null : menu;
+  const kitchenNote = snapshot ? snapshot.location.kitchen_note ?? '' : legacy!.kitchenNote;
+  const items = normaliseDishes(menu);
+  const sections = sectionTitles(items);
+
   // Runs fully in this browser: profiles and results are never sent anywhere.
-  const dishViews: DishView[] = menu.dishes.map((dish) => ({
-    dish,
+  const dishViews: DishView[] = items.map((item) => ({
+    item,
     household: buildHousehold(profiles, (p) => {
       const row = profiles.find((x) => x.id === p.id)!;
-      return checkDish(dish, row.data, p.label, menu.kitchenNote);
+      return checkDish(item.dish, row.data, p.label, kitchenNote);
     }),
   }));
   // Green for everyone first, then amber, then red; dish order kept within a colour.
@@ -109,6 +178,12 @@ export default function PublicMenu({ slug, profiles }: Props) {
         .filter((v): v is DishView & { household: HouseholdView<DishCheck> } => v.household !== null)
         .sort((a, b) => STRICTNESS[b.household.strictest.status] - STRICTNESS[a.household.strictest.status])
     : [];
+
+  // Display-only calories: adults only, never on a child's card, never in a verdict.
+  const viewingAdult =
+    viewId === 'everyone'
+      ? profiles.some((p) => p.data.ageBand === 'adult')
+      : profiles.find((p) => p.id === viewId)?.data.ageBand === 'adult';
 
   return (
     <div className="sheet">
@@ -121,8 +196,30 @@ export default function PublicMenu({ slug, profiles }: Props) {
 
       <div className="card">
         <h2>{menu.title}</h2>
-        <p className="hint">{menu.eventDate}{menu.venueNote ? ` · ${menu.venueNote}` : ''}</p>
-        {menu.kitchenNote && <p className="hint">Kitchen: {menu.kitchenNote}</p>}
+        {snapshot?.provider ? (
+          <div className="provider-strip">
+            <p className="provider-name">
+              <strong>{snapshot.provider.name}</strong>
+              {snapshot.provider.is_demo && <span className="pill">Sample data</span>}
+              {!snapshot.provider.verified && <span className="pill pill-muted">Not verified</span>}
+            </p>
+            <p className="hint">
+              {[KIND_LABELS[snapshot.provider.kind] ?? snapshot.provider.kind, snapshot.provider.city].filter(Boolean).join(' · ')}
+            </p>
+            {snapshot.publishedAt && <p className="hint">{updatedAgo(snapshot.publishedAt)}</p>}
+          </div>
+        ) : (
+          <p className="hint">{legacy!.eventDate}{legacy!.venueNote ? ` · ${legacy!.venueNote}` : ''}</p>
+        )}
+        {kitchenNote && <p className="hint">Kitchen: {kitchenNote}</p>}
+        {snapshot && (
+          <div className="chips kitchen-flags" aria-label="Kitchen flags">
+            {snapshot.location.shared_fryer && <span className="pill">Shared fryer</span>}
+            {snapshot.location.nuts_in_kitchen && <span className="pill">Nuts in kitchen</span>}
+            {snapshot.location.sesame_in_kitchen && <span className="pill">Sesame in kitchen</span>}
+            {snapshot.location.gluten_free_area && <span className="pill">Gluten-free area</span>}
+          </div>
+        )}
       </div>
 
       <div className="card">
@@ -132,16 +229,29 @@ export default function PublicMenu({ slug, profiles }: Props) {
         </p>
       </div>
 
-      {menu.dishes.map((dish, i) => (
-        <div key={i} className="card">
-          <div className="section-head">
-            <h3>{dish.name}</h3>
+      {!checked &&
+        sections.map((section) => (
+          <div key={section}>
+            {sections.length > 1 && <h3 className="menu-section-title">{section}</h3>}
+            {dishViews
+              .filter((v) => v.item.section === section)
+              .map(({ item }, i) => (
+                <div key={i} className="card">
+                  <div className="section-head">
+                    <h3>{item.dish.name}</h3>
+                    {viewingAdult && item.kcal !== null && <span className="hint">{item.kcal} kcal / serving</span>}
+                  </div>
+                  {item.description && <p className="hint">{item.description}</p>}
+                  {item.dish.contains.length > 0 && <p className="hint">Contains: {allergenNames(item.dish.contains)}</p>}
+                  {item.dish.mayContain.length > 0 && <p className="hint">May contain: {allergenNames(item.dish.mayContain)}</p>}
+                  {item.dish.ingredients && <p className="hint">{item.dish.ingredients}</p>}
+                  {item.canBeMadeWithout.length > 0 && (
+                    <p className="hint">Can be made without: {item.canBeMadeWithout.join(', ')}. Ask staff.</p>
+                  )}
+                </div>
+              ))}
           </div>
-          {dish.contains.length > 0 && <p className="hint">Contains: {allergenNames(dish.contains)}</p>}
-          {dish.mayContain.length > 0 && <p className="hint">May contain: {allergenNames(dish.mayContain)}</p>}
-          {dish.ingredients && <p className="hint">{dish.ingredients}</p>}
-        </div>
-      ))}
+        ))}
 
       {!checked && (
         <div className="card">
@@ -151,7 +261,7 @@ export default function PublicMenu({ slug, profiles }: Props) {
             <button type="button" onClick={() => void check()} disabled={busy}>
               {busy ? 'Checking…' : 'Check for my family'}
             </button>
-            <span className="hint">· 1 credit, once per household</span>
+            <span className="hint">· {snapshot?.provider?.is_demo ? 'Free demo menu' : '1 credit, once per household'}</span>
           </div>
           {profiles.length === 0 && (
             <p className="hint">
@@ -187,7 +297,7 @@ export default function PublicMenu({ slug, profiles }: Props) {
             </div>
           </div>
 
-          {sorted.map(({ dish, household }, i) => {
+          {sorted.map(({ item, household }, i) => {
             if (!household) return null;
             const personCard = household.cards.find((c) => c.profileId === viewId);
             const shown = personCard?.verdict ?? household.strictest;
@@ -197,7 +307,7 @@ export default function PublicMenu({ slug, profiles }: Props) {
             return (
               <div key={i} className="card">
                 <div className="section-head">
-                  <h3>{dish.name}</h3>
+                  <h3>{item.dish.name}</h3>
                   <span className={`pill status-bg-${shown.status}`}>
                     <span className="status-icon">
                       <StatusIcon status={shown.status} size={14} />
@@ -209,7 +319,7 @@ export default function PublicMenu({ slug, profiles }: Props) {
                   <p className="verdict-for">{who}</p>
                   <p className="verdict-reason">{shown.reason}</p>
                 </div>
-                <div className="chips" role="group" aria-label={`Verdict per person for ${dish.name}`}>
+                <div className="chips" role="group" aria-label={`Verdict per person for ${item.dish.name}`}>
                   {household.cards.map((c) => (
                     <button
                       key={c.profileId}
@@ -222,8 +332,12 @@ export default function PublicMenu({ slug, profiles }: Props) {
                     </button>
                   ))}
                 </div>
-                {dish.contains.length > 0 && <p className="hint">Contains: {allergenNames(dish.contains)}</p>}
-                {dish.mayContain.length > 0 && <p className="hint">May contain: {allergenNames(dish.mayContain)}</p>}
+                {viewingAdult && item.kcal !== null && <p className="hint">{item.kcal} kcal / serving</p>}
+                {item.canBeMadeWithout.length > 0 && (
+                  <p className="hint">Can be made without: {item.canBeMadeWithout.join(', ')}. Ask staff.</p>
+                )}
+                {item.dish.contains.length > 0 && <p className="hint">Contains: {allergenNames(item.dish.contains)}</p>}
+                {item.dish.mayContain.length > 0 && <p className="hint">May contain: {allergenNames(item.dish.mayContain)}</p>}
               </div>
             );
           })}

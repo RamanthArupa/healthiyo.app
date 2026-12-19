@@ -34,6 +34,11 @@ const INCI_ALLERGEN_TERMS: Record<Allergy, string[]> = {
   sesame: ['sesamum', 'sesame', 'sesame seed'],
   fish: ['fish', 'marine collagen', 'caviar', 'roe'],
   shellfish: ['shellfish', 'crustacean', 'prawn', 'shrimp', 'crab', 'lobster', 'oyster', 'mussel', 'clam', 'scallop'],
+  celery: ['celery', 'apium graveolens', 'celeriac'],
+  mustard: ['mustard', 'brassica nigra', 'sinapis alba'],
+  lupin: ['lupin', 'lupine', 'lupinus'],
+  molluscs: ['mollusc', 'squid', 'octopus', 'cuttlefish', 'snail', 'escargot'],
+  sulphites: ['sulphite', 'sulfite', 'metabisulphite', 'metabisulfite', 'sodium sulfite', 'sodium sulphite'],
 };
 
 const MI_MCI_TERMS = ['methylisothiazolinone', 'methylchloroisothiazolinone', 'kathon'];

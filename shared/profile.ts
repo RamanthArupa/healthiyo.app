@@ -23,7 +23,10 @@ export const CONDITION_LABELS: Record<Condition, string> = {
   eczema: 'Eczema',
 };
 
-export const ALLERGIES = ['gluten', 'milk', 'egg', 'peanut', 'tree_nuts', 'soy', 'sesame', 'fish', 'shellfish'] as const;
+export const ALLERGIES = [
+  'gluten', 'milk', 'egg', 'peanut', 'tree_nuts', 'soy', 'sesame', 'fish', 'shellfish',
+  'celery', 'mustard', 'lupin', 'molluscs', 'sulphites',
+] as const;
 export type Allergy = (typeof ALLERGIES)[number];
 export const ALLERGY_LABELS: Record<Allergy, string> = {
   gluten: 'Gluten',
@@ -34,7 +37,12 @@ export const ALLERGY_LABELS: Record<Allergy, string> = {
   soy: 'Soy',
   sesame: 'Sesame',
   fish: 'Fish',
-  shellfish: 'Shellfish',
+  shellfish: 'Shellfish (crustaceans)',
+  celery: 'Celery',
+  mustard: 'Mustard',
+  lupin: 'Lupin',
+  molluscs: 'Molluscs',
+  sulphites: 'Sulphites',
 };
 
 export const DIETS = ['vegan', 'vegetarian', 'halal'] as const;

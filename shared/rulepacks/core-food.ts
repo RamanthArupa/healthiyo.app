@@ -2,7 +2,7 @@
 // together reproduce the original single-engine rules exactly.
 // Deterministic: no model ever decides safety.
 
-import type { Allergy, Condition, ProfileData } from '../profile';
+import { ALLERGIES, type Allergy, type Condition, type ProfileData } from '../profile';
 import type { PackFinding, RulePack } from './types';
 
 // ---------------------------------------------------------------------------
@@ -164,11 +164,14 @@ function escapeRegExp(s: string): string {
  * covers "malt extract", "malt vinegar", "barley malt") but never inside
  * "maltodextrin", "maltitol" or "maltose".
  */
-const WHOLE_WORD_TERMS = new Set(['butter', 'ham']);
+const WHOLE_WORD_TERMS = new Set(['butter', 'ham', 'celery']);
 
 function termRegex(term: string): RegExp {
   if (WHOLE_WORD_TERMS.has(term)) return new RegExp(`\\b${escapeRegExp(term)}\\b`);
   if (term === 'malt') return /\bmalt(?:ed)?\b/;
+  // Sulphite E-numbers: E220 to E228, with optional space or hyphen ("E 220", "e-220").
+  const eNumber = /^e(22[0-8])$/.exec(term);
+  if (eNumber) return new RegExp(`\\be\\s*-?\\s*${eNumber[1]}\\b`);
   return new RegExp(`\\b${escapeRegExp(term)}`);
 }
 
@@ -244,6 +247,16 @@ const ALLERGEN_TERMS: Record<Allergy, string[]> = {
     'shellfish', 'prawn', 'shrimp', 'crab', 'lobster', 'crayfish', 'langoustine', 'mussel', 'oyster', 'clam',
     'scallop', 'squid', 'octopus', 'cuttlefish', 'cockle', 'whelk', 'crustacean', 'mollusc', 'krill',
   ],
+  celery: ['celery', 'celeriac'],
+  mustard: ['mustard', 'mustard seed', 'mustard oil'],
+  lupin: ['lupin', 'lupine', 'lupin flour'],
+  molluscs: [
+    'mollusc', 'squid', 'calamari', 'octopus', 'mussel', 'clam', 'oyster', 'scallop', 'snail', 'escargot', 'cuttlefish',
+  ],
+  sulphites: [
+    'sulphite', 'sulfite', 'sulphur dioxide', 'sulfur dioxide', 'metabisulphite', 'metabisulfite',
+    'e220', 'e221', 'e222', 'e223', 'e224', 'e225', 'e226', 'e227', 'e228',
+  ],
 };
 
 const ALLERGEN_NAMES: Record<Allergy, string> = {
@@ -256,7 +269,24 @@ const ALLERGEN_NAMES: Record<Allergy, string> = {
   sesame: 'sesame',
   fish: 'fish',
   shellfish: 'shellfish',
+  celery: 'celery',
+  mustard: 'mustard',
+  lupin: 'lupin',
+  molluscs: 'molluscs',
+  sulphites: 'sulphites',
 };
+
+/** Extra false friends for individual allergens (removed whole-item, like the milk list). */
+const ALLERGEN_FALSE_FRIENDS: Partial<Record<Allergy, string[]>> = {
+  milk: MILK_FALSE_FRIENDS,
+  mustard: ['mustard greens', 'mustard green'],
+  shellfish: ['shellfish-free', 'shellfish free'],
+};
+
+/** Every allergen key whose terms appear in the given text (used for free-text dish components). */
+export function allergensInText(text: string): Allergy[] {
+  return ALLERGIES.filter((a) => findAllergenHits(a, text).length > 0);
+}
 
 /** Returns the allergen terms found in the given ingredient/panel text. */
 function findAllergenHits(allergen: Allergy, text: string): string[] {
@@ -266,7 +296,7 @@ function findAllergenHits(allergen: Allergy, text: string): string[] {
     `${name} free`,
     `${name}-free`,
     `free from ${name}`,
-    ...(allergen === 'milk' ? MILK_FALSE_FRIENDS : []),
+    ...(ALLERGEN_FALSE_FRIENDS[allergen] ?? []),
   ];
   const items = itemsWithout(text, exempt);
   return ALLERGEN_TERMS[allergen].filter((term) => items.some((item) => termRegex(term).test(item)));

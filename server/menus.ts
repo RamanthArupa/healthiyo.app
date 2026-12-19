@@ -12,6 +12,17 @@ import {
   type MenuUnlockResult,
 } from '../shared/menuCheck';
 import { admin } from './supabaseAdmin';
+import { latestSnapshot, publishSnapshot } from './menuProviders';
+
+/** Event menus expire 14 days after the event; standing/cycle menus expire after valid_to (null = never). */
+export function isMenuGone(menu: { kind?: string | null; event_date?: string | null; valid_to?: string | null }, today: Date = new Date()): boolean {
+  if (menu.kind && menu.kind !== 'event') {
+    if (!menu.valid_to) return false;
+    const end = new Date(`${menu.valid_to}T23:59:59Z`);
+    return end.getTime() < today.getTime();
+  }
+  return menu.event_date ? isMenuExpired(menu.event_date, today) : false;
+}
 
 const SLUG_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -197,12 +208,8 @@ export const publishMenu: RequestHandler = async (req, res) => {
       res.status(400).json({ error: 'Tick "I listed what the kitchen told me" to publish' });
       return;
     }
-    const { error } = await admin
-      .from('event_menus')
-      .update({ attested: true, published_at: new Date().toISOString() })
-      .eq('id', menu.id)
-      .eq('owner_id', ownerId);
-    if (error) throw error;
+    // Writes a new versioned snapshot (menu_versions) and marks the menu published.
+    await publishSnapshot(menu.id, ownerId);
     res.json({ ok: true, slug: menu.slug });
   } catch (err) {
     console.error('Publish menu failed', err);
@@ -239,7 +246,7 @@ export const publicMenu: RequestHandler = async (req, res) => {
     }
     const { data, error } = await admin
       .from('event_menus')
-      .select('id, slug, title, event_date, venue_note, kitchen_note, updated_at, menu_dishes(*)')
+      .select('id, slug, title, event_date, venue_note, kitchen_note, updated_at, kind, valid_to, menu_dishes(*)')
       .eq('slug', slug)
       .maybeSingle();
     if (error) throw error;
@@ -247,16 +254,23 @@ export const publicMenu: RequestHandler = async (req, res) => {
       res.status(404).json({ error: 'Menu not found' });
       return;
     }
-    // Expired menus are gone: delete on sight.
-    if (isMenuExpired(data.event_date)) {
-      await admin.from('event_menus').delete().eq('id', data.id);
+    // Expired menus are gone: delete on sight (event menus only; standing menus are kept).
+    if (isMenuGone(data)) {
+      if (!data.kind || data.kind === 'event') await admin.from('event_menus').delete().eq('id', data.id);
       res.status(404).json({ error: 'Menu not found' });
+      return;
+    }
+    res.set('Cache-Control', 'public, max-age=60');
+    // Latest published snapshot when there is one; menus published before the
+    // snapshot migration fall back to today's query.
+    const snap = await latestSnapshot(data.id);
+    if (snap) {
+      res.json({ ...snap.snapshot, slug: data.slug, publishedAt: snap.publishedAt });
       return;
     }
     const dishes = (data.menu_dishes ?? [])
       .slice()
       .sort((a: { position: number }, b: { position: number }) => a.position - b.position);
-    res.set('Cache-Control', 'public, max-age=60');
     res.json(publicMenuView({ ...data, dishes }));
   } catch (err) {
     console.error('Public menu failed', err);
@@ -272,11 +286,11 @@ export const unlockMenu: RequestHandler = async (req, res) => {
     const slug = String(req.params.slug ?? '');
     const { data: menu, error } = await admin
       .from('event_menus')
-      .select('id, event_date')
+      .select('id, event_date, kind, valid_to')
       .eq('slug', slug)
       .maybeSingle();
     if (error) throw error;
-    if (!menu || isMenuExpired(menu.event_date)) {
+    if (!menu || isMenuGone(menu)) {
       res.status(404).json({ error: 'Menu not found' });
       return;
     }

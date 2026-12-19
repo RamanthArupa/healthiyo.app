@@ -16,6 +16,7 @@ import { listMenus, createMenu, addDish, publishMenu, deleteMenu, publicMenu, un
 import { limiters, rateLimit, rateLimitIP } from './rateLimit';
 import { admin } from './supabaseAdmin';
 import { isMenuExpired } from '../shared/menuCheck';
+import { latestSnapshot, ensureDemoMenuSnapshot, listProviderDishes, createProviderDish, importProviderMenu, publishProviderMenu } from './menuProviders';
 
 const PORT = Number(process.env.PORT ?? 3000);
 const distDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
@@ -101,6 +102,12 @@ app.post('/api/public/events', rateLimitIP(limiters.publicEvent), publicEvent);
 
 app.post('/api/menu/:slug/unlock', requireUser, rateLimit(limiters.lookup), unlockMenu);
 
+// Menu providers (B2B preview): requireUser + provider role checks inside.
+app.get('/api/provider/:providerId/dishes', requireUser, rateLimit(limiters.providerRead), listProviderDishes);
+app.post('/api/provider/:providerId/dishes', requireUser, rateLimit(limiters.providerWrite), createProviderDish);
+app.post('/api/provider/:providerId/menus/import', requireUser, rateLimit(limiters.providerWrite), importProviderMenu);
+app.post('/api/provider/:providerId/menus/:menuId/publish', requireUser, rateLimit(limiters.providerWrite), publishProviderMenu);
+
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
@@ -109,25 +116,73 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-/** Open Graph tags for a public event menu, read server-side so link unfurlers see them. */
+const DIET_LD: Record<string, string> = {
+  vegan: 'https://schema.org/VeganDiet',
+  vegetarian: 'https://schema.org/VegetarianDiet',
+  halal: 'https://schema.org/HalalDiet',
+};
+
+function jsonLdScript(obj: unknown): string {
+  return `<script type="application/ld+json">${JSON.stringify(obj).replace(/</g, '\\u003c')}</script>`;
+}
+
+/** Open Graph tags (+ schema.org JSON-LD) for a public event menu, read server-side so link unfurlers see them. */
 async function menuOgTags(slug: string, origin: string): Promise<{ title: string; tags: string } | null> {
   if (!admin) return null;
   const { data } = await admin
     .from('event_menus')
-    .select('title, event_date, venue_note')
+    .select('id, title, event_date, venue_note, kind, valid_to, menu_dishes(name, ingredients, contains, may_contain)')
     .eq('slug', slug)
     .maybeSingle();
-  if (!data || isMenuExpired(data.event_date)) return null;
+  if (!data) return null;
+  const gone = data.kind && data.kind !== 'event' ? Boolean(data.valid_to && new Date(`${data.valid_to}T23:59:59Z`).getTime() < Date.now()) : isMenuExpired(data.event_date);
+  if (gone) return null;
+
+  const snap = await latestSnapshot(data.id);
   const title = `${data.title} — menu`;
-  const description = `${data.event_date}${data.venue_note ? ` · ${data.venue_note}` : ''}. See the dishes and their listed allergens, then check every dish for your family.`;
+  const description = `${data.event_date ?? ''}${data.venue_note ? ` · ${data.venue_note}` : ''}. See the dishes and their listed allergens, then check every dish for your family.`.trim();
   const tags = [
     `<meta property="og:type" content="website" />`,
     `<meta property="og:title" content="${escapeHtml(title)}" />`,
     `<meta property="og:description" content="${escapeHtml(description)}" />`,
     `<meta property="og:url" content="${escapeHtml(`${origin}/m/${slug}`)}" />`,
     `<meta name="twitter:card" content="summary" />`,
-  ].join('\n    ');
-  return { title, tags };
+  ];
+
+  // schema.org Restaurant + Menu + MenuSection + MenuItem (all product text escaped via \u003c and JSON quoting).
+  const sections = snap
+    ? snap.snapshot.sections.map((s) => ({
+        '@type': 'MenuSection',
+        name: s.title,
+        hasMenuItem: s.dishes.map((d) => ({
+          '@type': 'MenuItem',
+          name: d.name,
+          ...(d.description ? { description: d.description } : {}),
+          ...(d.diet_tags.length > 0
+            ? { suitableForDiet: d.diet_tags.map((t) => DIET_LD[t]).filter(Boolean) }
+            : {}),
+        })),
+      }))
+    : [
+        {
+          '@type': 'MenuSection',
+          name: 'Menu',
+          hasMenuItem: ((data.menu_dishes ?? []) as { name: string }[]).map((d) => ({ '@type': 'MenuItem', name: d.name })),
+        },
+      ];
+  const ld = {
+    '@context': 'https://schema.org',
+    '@type': 'Restaurant',
+    name: snap?.snapshot.provider?.name ?? data.title,
+    ...(snap?.snapshot.provider?.city ? { address: { '@type': 'PostalAddress', addressLocality: snap.snapshot.provider.city } } : {}),
+    hasMenu: {
+      '@type': 'Menu',
+      name: data.title,
+      hasMenuSection: sections,
+    },
+  };
+  tags.push(jsonLdScript(ld));
+  return { title, tags: tags.join('\n    ') };
 }
 
 const LIGHT_WORDS: Record<string, string> = { red: 'High', amber: 'Medium', green: 'Low' };
@@ -187,4 +242,6 @@ if (fs.existsSync(distDir)) {
 
 app.listen(PORT, () => {
   console.log(`Healthiyo listening on http://localhost:${PORT}`);
+  // Gives the seeded demo menu its version-1 snapshot if it has none yet.
+  void ensureDemoMenuSnapshot().catch((err) => console.error('Demo menu snapshot failed', err));
 });

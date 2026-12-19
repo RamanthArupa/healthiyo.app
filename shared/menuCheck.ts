@@ -148,7 +148,8 @@ export function menuUnlockRef(menuId: string): string {
 }
 
 export interface MenuUnlockResult {
-  status: 'already_unlocked' | 'paid' | 'insufficient';
+  /** 'demo' = the free sample menu from a demo provider (never charged). */
+  status: 'already_unlocked' | 'paid' | 'demo' | 'insufficient';
   balance: number;
 }
 

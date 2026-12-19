@@ -2432,3 +2432,51 @@ textarea {
   border-top: 1px solid var(--line);
   z-index: 20;
 }
+
+/* --- Demo menu card + provider menu strip -------------------------------- */
+
+.demo-menu-card {
+  margin-top: 24px;
+}
+
+.demo-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.demo-menu-row img {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+.demo-open {
+  text-decoration: none;
+  min-width: 110px;
+}
+
+.provider-strip {
+  margin-bottom: 6px;
+}
+
+.provider-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 2px;
+}
+
+.provider-strip p {
+  margin: 2px 0;
+}
+
+.kitchen-flags {
+  margin-top: 8px;
+}
+
+.menu-section-title {
+  margin: 18px 0 8px;
+  font-size: 1.05rem;
+}

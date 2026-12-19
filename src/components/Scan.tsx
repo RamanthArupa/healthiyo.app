@@ -12,6 +12,7 @@ import { readBarcodeFromImage } from '../lib/barcode';
 import { nextCamera, pickCamera, type CameraInfo } from '../lib/camera';
 import { shrinkImage } from '../lib/image';
 import PhotoPickerSheet from './PhotoPickerSheet';
+import DemoMenuCard from './DemoMenuCard';
 import { type SwapItem, type SwapList } from '../lib/swaps';
 import type { ShareInput } from '../../shared/share';
 import ShareSheet from './ShareSheet';
@@ -590,6 +591,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           </div>
         </div>
       )}
+
+      {!result && !cameraOn && !busy && <DemoMenuCard />}
 
       {busy && <Sparkle size={72} label="Looking up…" />}
       {error && (

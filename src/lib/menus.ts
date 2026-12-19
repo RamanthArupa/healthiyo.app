@@ -1,5 +1,8 @@
 import { api } from './supabase';
 import type { MenuDish, PublicMenu } from '../../shared/menuCheck';
+import type { MenuSnapshot } from '../../shared/menuProvider';
+
+export type PublicMenuData = PublicMenu | (MenuSnapshot & { slug: string; publishedAt: string });
 
 export interface MenuRecord {
   id: string;
@@ -54,13 +57,13 @@ export async function deleteMenu(menuId: string): Promise<void> {
 }
 
 /** Public read: no auth, no owner data. */
-export async function fetchPublicMenu(slug: string): Promise<PublicMenu> {
+export async function fetchPublicMenu(slug: string): Promise<PublicMenuData> {
   const res = await fetch(`/api/public/menu/${slug}`);
   if (!res.ok) throw new Error('Menu not found');
   return res.json();
 }
 
-export type UnlockStatus = 'already_unlocked' | 'paid' | 'insufficient';
+export type UnlockStatus = 'already_unlocked' | 'paid' | 'demo' | 'insufficient';
 
 /** Charges 1 credit once per household per menu. Carries only the slug. */
 export async function unlockMenu(slug: string): Promise<{ status: UnlockStatus; balance: number }> {

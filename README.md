@@ -58,6 +58,40 @@ INCI ingredient list only.
 
 An organiser with a saved account publishes a menu once (up to 60 dishes, 10 menus a day) and shares a link with a QR code. A menu is gone 14 days after its event date. Guests open `/m/<slug>`, pay 1 credit once per household per menu, and every dish is then checked in their browser with the ingredient-based rules only — salt, sugar, fat and calories are never checked for menus, and profiles and results are never sent to the server. Profiles can flag an allergy as severe (reacted badly or carries an adrenaline pen); a severe allergy never gets a green dish, only "Made without <allergen>. Ask about cross-contact."
 
+## Menu providers (B2B, preview)
+
+A data model and server API for kitchens that publish reusable menus (restaurants, caterers, hotels, schools, airlines, cloud kitchens). No provider UI yet; personal event menus, unlock credits and the guest flow are unchanged. The allergen list is the 14 EU/UK/GCC keys: gluten, milk, egg, peanut, tree nuts, soy, sesame, fish, shellfish (crustaceans), celery, mustard, lupin, molluscs, sulphites.
+
+**Tables** (`0007_menu_providers.sql`, all RLS on, no anon policies):
+
+- `providers` (name, kind, country, city, cuisines, verified, `is_demo`) and `provider_members` (owner / editor / viewer; helper `is_provider_member`). Members read; editors and owners write.
+- `provider_locations` — kitchen flags: shared fryer, nuts, sesame, gluten-free area, kitchen note.
+- `ingredient_catalog` — provider or global (`provider_id null`) ingredients with contains / may_contain allergen keys, diet flags and E-numbers.
+- `provider_dishes` + `dish_components` — the provider's dish library; components reference the catalog (or free text). `computed_contains` and `allergen_mismatch` come from the components.
+- `event_menus` gains `provider_id`, `location_id`, `kind` (`event` / `standing` / `cycle`), `status`, `language`, `valid_from`, `valid_to`, `current_version`; `menu_dishes` gains provider-dish fields and the 14-key allergen checks.
+- `menu_versions` — one immutable snapshot per publish (server-only writes).
+- `menu_metrics_daily` — counts only: views, unlocks and QR scans per menu per day.
+
+**Rules** (`shared/menuProvider.ts`): guests always see the stricter of declared and computed allergens (union, never less than declared). Kitchen flags add may-contain to every dish (nuts → peanut, tree nuts; sesame → sesame) and a shared fryer adds its allergens (gluten plus anything other fried dishes contain) to fried dishes. Components marked removable are listed as "Can be made without …" but never lower a verdict.
+
+**Snapshot format** — `healthiyo-menu/v1`, written to `menu_versions` on publish (personal or provider) with a SHA-256 `content_hash` and attestation. `GET /api/public/menu/:slug` serves the latest published snapshot (menus published before the migration fall back to the live query) and the server adds schema.org JSON-LD to the page head.
+
+```json
+{
+  "format": "healthiyo-menu/v1",
+  "title": "…", "version": 1, "updated_at": "…", "language": "en",
+  "provider": { "name": "…", "kind": "restaurant", "city": "…", "verified": false, "is_demo": true },
+  "location": { "name": "…", "shared_fryer": true, "nuts_in_kitchen": true, "sesame_in_kitchen": false, "gluten_free_area": false, "kitchen_note": "…" },
+  "sections": [{ "title": "Starters", "dishes": [{ "name": "…", "description": "…", "course": "starter", "ingredients_text": "…", "contains": ["sesame"], "may_contain": ["peanut"], "diet_tags": ["vegan"], "serving_g": 120, "kcal_per_serving": 180, "cross_contact_note": null, "can_be_made_without": [] }] }]
+}
+```
+
+**Provider API** (behind `requireUser` + provider role checks, rate limited): `GET/POST /api/provider/:providerId/dishes`, `POST /api/provider/:providerId/menus/import` (validates a `healthiyo-menu/v1` document — unknown allergen keys are rejected — and creates a **draft** only, never publishes), `POST /api/provider/:providerId/menus/:menuId/publish` (requires an attestation text and an editor or owner role).
+
+**Privacy**: providers only ever see counts (views, unlocks, QR scans per day). They never see guest profiles, verdicts or who checked a menu.
+
+The demo menu (`0008_demo_menu_seed.sql`) is clearly synthetic: provider "Demo Kitchen Dubai (sample data)", slug `demomenu01`, 14 dishes, free to unlock (demo providers are never charged; every other menu is still 1 credit per household, once). Its version-1 snapshot is written by the server at start-up.
+
 ### Reaction log and patterns
 
 - Flag a food for one person from a scan, History or a homemade dish: reaction (eczema flare, rash or itch, stomach upset, swelling or breathing trouble, other), hours after eating, and ingredients (tick boxes from the label, or typed and split on commas and "and").
@@ -69,7 +103,7 @@ An organiser with a saved account publishes a menu once (up to 60 dishes, 10 men
 
 ### Supabase
 
-1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`, then `supabase/migrations/0003_events.sql`, then `supabase/migrations/0004_event_menus.sql`, then `supabase/migrations/0005_scans_server_only.sql`, then `supabase/migrations/0006_caches_and_events.sql`.
+1. Create a project and run the migrations in order: `supabase/migrations/0001_init.sql`, then `supabase/migrations/0002_model_calls.sql`, then `supabase/migrations/0003_events.sql`, then `supabase/migrations/0004_event_menus.sql`, then `supabase/migrations/0005_scans_server_only.sql`, then `supabase/migrations/0006_caches_and_events.sql`, then `supabase/migrations/0007_menu_providers.sql`, then `supabase/migrations/0008_demo_menu_seed.sql` (a synthetic demo menu at `/m/demomenu01`, free to unlock).
 2. Under Authentication, enable anonymous sign-ins, Email (for the save-account magic link), Google, and manual linking (so a guest can save the same account). Turn on Supabase CAPTCHA (Turnstile) for anonymous sign-ups.
 3. Copy the project URL and publishable key into the env file. The secret key is server-only.
 
