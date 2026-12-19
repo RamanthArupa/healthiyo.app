@@ -4321,3 +4321,80 @@ button,
 .scan-comingsoon-row svg {
   color: var(--spark);
 }
+
+/* === Layout fixes at narrow widths ======================================== */
+
+/* 1. Header: the person pill never gets cut off. */
+.topbar {
+  padding-right: 12px;
+}
+
+.top-right {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.person-pill {
+  min-width: 0;
+  max-width: 40vw;
+}
+
+.person-pill select {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 2. Button labels never break mid-word; History row actions wrap as whole buttons. */
+.btn,
+.chip-btn,
+.link-btn,
+.secondary,
+.ghost-btn,
+.primary-btn,
+.scan-primary,
+.scan-secondary,
+.danger-btn,
+.danger-outline-btn,
+.banner-retry,
+.pill,
+.week-arrow,
+.history-menu-item {
+  white-space: nowrap;
+}
+
+.history-row {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history-row > div {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.history-row > .pill,
+.history-row > button {
+  flex: none;
+}
+
+/* 3. Event menu dish rows: badge never wraps, long dish names clamp to 2 lines. */
+.section-head > .pill {
+  flex: none;
+  white-space: nowrap;
+}
+
+.public-menu .section-head {
+  align-items: flex-start;
+}
+
+.public-menu .section-head h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

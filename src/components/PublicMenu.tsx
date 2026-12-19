@@ -188,7 +188,7 @@ export default function PublicMenu({ slug, profiles, onBack }: Props) {
       : (() => { const p = profiles.find((x) => x.id === viewId); return p ? isAdult(p.data.ageBand) : false; })();
 
   return (
-    <div className="sheet">
+    <div className="sheet public-menu">
       <div className="sheet-head">
         {onBack && <BackButton onClick={onBack} />}
         <a className="page-lockup" href="/" aria-label="Healthiyo">
