@@ -174,7 +174,7 @@ $$;
 
 create or replace function public.admin_scans_daily(p_from timestamptz, p_to timestamptz)
 returns jsonb language sql security definer set search_path = public stable as $$
-  select coalesce(jsonb_agg(row_to_jsonb(t) order by t.day), '[]'::jsonb) from (
+  select coalesce(jsonb_agg(to_jsonb(t) order by t.day), '[]'::jsonb) from (
     select
       date_trunc('day', created_at)::date as day,
       count(distinct (owner_id, created_at, coalesce(barcode, ''))) filter (where source <> 'label_photo') as barcode,
@@ -201,7 +201,7 @@ declare
   v_rows jsonb;
   v_esc_recent numeric;
 begin
-  select coalesce(jsonb_agg(row_to_jsonb(t) order by t.kind, t.model_served), '[]'::jsonb) into v_rows from (
+  select coalesce(jsonb_agg(to_jsonb(t) order by t.kind, t.model_served), '[]'::jsonb) into v_rows from (
     select
       kind,
       coalesce(model_served, '(none)') as model_served,
