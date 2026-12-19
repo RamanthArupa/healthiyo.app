@@ -136,7 +136,7 @@ export default function PublicMenu({ slug, profiles }: Props) {
             <button type="button" onClick={() => void check()} disabled={busy}>
               {busy ? 'Checking…' : 'Check for my family'}
             </button>
-            <span className="hint">· 20 free scans</span>
+            <span className="hint">· 1 credit, once per household</span>
           </div>
           {profiles.length === 0 && (
             <p className="hint">
@@ -183,9 +183,25 @@ export default function PublicMenu({ slug, profiles }: Props) {
               <div key={i} className="card">
                 <div className="section-head">
                   <h3>{dish.name}</h3>
-                  <strong className={`status-${shown.status}`}>{STATUS_WORDS[shown.status]}</strong>
+                  <span className={`pill status-bg-${shown.status}`}>{STATUS_WORDS[shown.status]}</span>
                 </div>
-                <p className="verdict-reason">{shown.reason}</p>
+                <div className={`verdict-box status-border-${shown.status}`}>
+                  <p className="verdict-for">{who}</p>
+                  <p className="verdict-reason">{shown.reason}</p>
+                </div>
+                <div className="chips" role="group" aria-label={`Verdict per person for ${dish.name}`}>
+                  {household.cards.map((c) => (
+                    <button
+                      key={c.profileId}
+                      type="button"
+                      className={`chip-btn person-chip${viewId === c.profileId ? ' selected' : ''}`}
+                      onClick={() => setViewId(viewId === c.profileId ? 'everyone' : c.profileId)}
+                    >
+                      <span className={`dot status-bg-${c.verdict.status}`} aria-hidden="true" />
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
                 {dish.contains.length > 0 && <p className="hint">Contains: {allergenNames(dish.contains)}</p>}
                 {dish.mayContain.length > 0 && <p className="hint">May contain: {allergenNames(dish.mayContain)}</p>}
               </div>

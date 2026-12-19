@@ -182,10 +182,15 @@ export default function EventMenus({ user, onClose }: Props) {
       {/* Published share card */}
       {draft && qrSvg && (
         <div className="card">
-          <h2>{draft.title} is published</h2>
+          <div className="section-head">
+            <h2>{draft.title}</h2>
+            <span className="pill">Published</span>
+          </div>
           <p className="hint">Share this link with your guests. It stops working 14 days after the event.</p>
-          <p className="product-line">{menuUrl(draft.slug)}</p>
-          <div className="qr-box" dangerouslySetInnerHTML={{ __html: qrSvg }} />
+          <div className="sub-box">
+            <p className="product-line"><strong>{menuUrl(draft.slug)}</strong></p>
+            <div className="qr-box" dangerouslySetInnerHTML={{ __html: qrSvg }} />
+          </div>
           <div className="inline-row">
             <button type="button" className="secondary" onClick={downloadQr}>
               Download PNG
@@ -288,7 +293,7 @@ export default function EventMenus({ user, onClose }: Props) {
               <div key={m.id} className="card">
                 <div className="section-head">
                   <h3>{m.title}</h3>
-                  {m.publishedAt ? <span className="pill">Published</span> : <span className="pill">Draft</span>}
+                  {m.publishedAt ? <span className="pill">Published</span> : <span className="pill pill-muted">Draft</span>}
                 </div>
                 <p className="hint">
                   {m.eventDate} · {m.dishes.length} dishes{m.publishedAt ? ` · ${menuUrl(m.slug)}` : ''}

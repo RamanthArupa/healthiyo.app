@@ -190,6 +190,11 @@ textarea {
   font-size: 0.85rem;
 }
 
+.pill.pill-muted {
+  background: #eef1ef;
+  color: var(--muted);
+}
+
 .chips {
   display: flex;
   flex-wrap: wrap;

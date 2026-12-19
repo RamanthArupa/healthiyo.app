@@ -431,14 +431,15 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                         c.statuses[0].status,
                       );
                       return (
-                        <li key={c.barcode} className="sub-box">
-                          <p className="hint product-line">
-                            {c.name}
-                            {c.brand ? ` · ${c.brand}` : ''} {c.sponsored && <span className="pill">Sponsored</span>}
-                          </p>
-                          <p className="verdict-reason">
-                            <strong className={`status-${worst}`}>{c.headline}</strong>
-                          </p>
+                        <li key={c.barcode} className={`sub-box status-border-${worst}`}>
+                          <div className="section-head">
+                            <p className="product-line">
+                              <strong>{c.name}</strong>
+                              {c.brand && <span className="hint"> · {c.brand}</span>}
+                            </p>
+                            {c.sponsored && <span className="pill">Sponsored</span>}
+                          </div>
+                          <p className={`verdict-reason status-${worst}`}>{c.headline}</p>
                           <div className="chips" role="group" aria-label="Verdict per person">
                             {c.statuses.map((s) => (
                               <span key={s.label} className="chip-btn person-chip">

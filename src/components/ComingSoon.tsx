@@ -53,10 +53,12 @@ export default function ComingSoon({ onClose }: Props) {
         <span className="step-count">Coming soon</span>
       </div>
 
-      <h2>Coming soon</h2>
-      <p className="hint">
-        These rule packs are not built yet. Healthiyo today covers barcode and label checks for food and cosmetics.
-      </p>
+      <div className="card">
+        <h2>Coming soon</h2>
+        <p className="hint">
+          These rule packs are not built yet. Healthiyo today covers barcode and label checks for food and cosmetics.
+        </p>
+      </div>
 
       {error && <p className="error" role="alert">{error}</p>}
 
