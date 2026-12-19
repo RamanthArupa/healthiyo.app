@@ -5,10 +5,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { PACKS, creditReasonWords } from '../../shared/credits';
-import { isIdentityTakenError } from '../../shared/auth';
+import { authErrorMessage, isIdentityTakenError, sanitizeOtpCode } from '../../shared/auth';
 import { clearHistoryApi } from '../lib/reactions';
 import { listMenus } from '../lib/menus';
-import { deleteAccountApi, downloadExport } from '../lib/account';
+import { deleteAccountApi, downloadExport, downloadExportPdf, sharePdfFile } from '../lib/account';
+import { getCaptchaToken } from '../lib/captcha';
 import { signOutFlowFor } from '../lib/accountUi';
 import { isStandalone } from '../lib/install';
 import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
@@ -29,6 +30,9 @@ interface Props {
   onShowRouting: () => void;
   onShowComingSoon: () => void;
   onShowMenus: () => void;
+  /** Opened from elsewhere (e.g. Welcome "I already have an account"). */
+  initialSheet?: 'signin' | 'save' | null;
+  onInitialSheetUsed?: () => void;
 }
 
 type View =
@@ -40,10 +44,12 @@ type View =
   | 'save'
   | 'signin'
   | 'signout'
+  | 'code'
   | 'buy'
+  | 'download'
   | 'clear-history';
 
-const SHEETS = new Set<View>(['save', 'signin', 'signout', 'buy', 'clear-history']);
+const SHEETS = new Set<View>(['save', 'signin', 'signout', 'code', 'buy', 'download', 'clear-history']);
 
 function loadRazorpay(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -297,12 +303,19 @@ export default function Account({
   onShowRouting,
   onShowComingSoon,
   onShowMenus,
+  initialSheet,
+  onInitialSheetUsed,
 }: Props) {
   const [email, setEmail] = useState('');
   const [signInEmail, setSignInEmail] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pendingCode, setPendingCode] = useState<{ email: string; type: 'email_change' | 'email'; mode: 'save' | 'signin' } | null>(null);
+  const [codeInput, setCodeInput] = useState('');
+  const [resendIn, setResendIn] = useState(0);
+  const [signInSuggested, setSignInSuggested] = useState(false);
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteWord, setDeleteWord] = useState('');
   const [view, setView] = useState<View>(null);
@@ -336,12 +349,30 @@ export default function Account({
     save: useBackLayer(layerProps('save')),
     signin: useBackLayer(layerProps('signin')),
     signout: useBackLayer(layerProps('signout')),
+    code: useBackLayer(layerProps('code')),
     buy: useBackLayer(layerProps('buy')),
+    download: useBackLayer(layerProps('download')),
     'clear-history': useBackLayer(layerProps('clear-history')),
   };
   const closeActive = view ? closers[view] : closeView;
   const closeConfirmDelete = useBackLayer({ id: 'delete-account', kind: 'dialog', active: confirmDelete, onClose: closeDelete });
   const swipe = useSwipeDown(closeActive);
+
+  // Resend countdown for the code screen.
+  useEffect(() => {
+    if (view !== 'code' || resendIn <= 0) return;
+    const t = window.setTimeout(() => setResendIn((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [view, resendIn]);
+
+  // Opened from another screen (Welcome "I already have an account").
+  useEffect(() => {
+    if (initialSheet) {
+      setView(initialSheet);
+      onInitialSheetUsed?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSheet]);
 
   // Event menus count for saved accounts.
   useEffect(() => {
@@ -354,28 +385,37 @@ export default function Account({
       .catch(() => setMenusCount(null));
   }, [anonymous]);
 
-  const authErrorText = (err: unknown) =>
-    isIdentityTakenError(err)
-      ? 'That email already has an account. Use Sign in instead.'
-      : err instanceof Error
-        ? err.message
-        : String(err);
+  const reportAuthError = (where: string, err: unknown) => {
+    console.warn(`${where} failed`, (err as { code?: string } | null)?.code ?? err);
+    setError(authErrorMessage(err));
+  };
+
+  const openCode = (target: { email: string; type: 'email_change' | 'email'; mode: 'save' | 'signin' }) => {
+    setPendingCode(target);
+    setCodeInput('');
+    setResendIn(60);
+    setError('');
+    setMessage('');
+    setView('code');
+  };
 
   const sendMagicLink = async () => {
     if (!supabase) return;
     setError('');
     setMessage('');
+    setSignInSuggested(false);
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
       setError('Enter a valid email address.');
       return;
     }
     setBusy(true);
     try {
-      const { error: err } = await supabase.auth.updateUser({ email: email.trim() }, { emailRedirectTo: window.location.origin });
+      const { error: err } = await supabase.auth.updateUser({ email: email.trim() });
       if (err) throw err;
-      setMessage('Check your email to confirm and save your account. Your profiles, scans and credits stay on this same account.');
+      openCode({ email: email.trim(), type: 'email_change', mode: 'save' });
     } catch (err) {
-      setError(authErrorText(err));
+      setSignInSuggested(isIdentityTakenError(err));
+      reportAuthError('save account', err);
     } finally {
       setBusy(false);
     }
@@ -385,11 +425,16 @@ export default function Account({
     if (!supabase) return;
     setError('');
     setMessage('');
+    setSignInSuggested(false);
     try {
-      const { error: err } = await supabase.auth.linkIdentity({ provider: 'google', options: { redirectTo: window.location.origin } });
+      const { error: err } = await supabase.auth.linkIdentity({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/auth/callback` },
+      });
       if (err) throw err;
     } catch (err) {
-      setError(authErrorText(err));
+      setSignInSuggested(isIdentityTakenError(err));
+      reportAuthError('link google', err);
     }
   };
 
@@ -403,14 +448,15 @@ export default function Account({
     }
     setBusy(true);
     try {
+      const captchaToken = await getCaptchaToken();
       const { error: err } = await supabase.auth.signInWithOtp({
         email: signInEmail.trim(),
-        options: { shouldCreateUser: false, emailRedirectTo: window.location.origin },
+        options: { shouldCreateUser: false, ...(captchaToken ? { captchaToken } : {}) },
       });
       if (err) throw err;
-      setMessage('Check your email for a sign-in link.');
+      openCode({ email: signInEmail.trim(), type: 'email', mode: 'signin' });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      reportAuthError('sign in', err);
     } finally {
       setBusy(false);
     }
@@ -421,10 +467,64 @@ export default function Account({
     setError('');
     setMessage('');
     try {
-      const { error: err } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
+      const { error: err } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/auth/callback` },
+      });
       if (err) throw err;
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      reportAuthError('sign in google', err);
+    }
+  };
+
+  const verifyCode = async () => {
+    if (!supabase || !pendingCode) return;
+    const token = sanitizeOtpCode(codeInput);
+    if (token.length !== 6) {
+      setError('Enter the 6-digit code from your email.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const { error: err } = await supabase.auth.verifyOtp({ email: pendingCode.email, token, type: pendingCode.type });
+      if (err) throw err;
+      const mode = pendingCode.mode;
+      const addr = pendingCode.email;
+      setPendingCode(null);
+      setCodeInput('');
+      setView(null);
+      setMessage(mode === 'save' ? 'Account saved.' : `Signed in as ${addr}.`);
+      onAccountSwitched();
+    } catch (err) {
+      reportAuthError('verify code', err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resendCode = async () => {
+    if (!supabase || !pendingCode) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (pendingCode.mode === 'save') {
+        const { error: err } = await supabase.auth.updateUser({ email: pendingCode.email });
+        if (err) throw err;
+      } else {
+        const captchaToken = await getCaptchaToken();
+        const { error: err } = await supabase.auth.signInWithOtp({
+          email: pendingCode.email,
+          options: { shouldCreateUser: false, ...(captchaToken ? { captchaToken } : {}) },
+        });
+        if (err) throw err;
+      }
+      setResendIn(60);
+      setMessage('A new code is on its way.');
+    } catch (err) {
+      reportAuthError('resend code', err);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -434,15 +534,47 @@ export default function Account({
     setMessage('');
     setBusy(true);
     try {
-      const { error: err } = await supabase.auth.signOut();
+      const { error: err } = await supabase.auth.signOut({ scope: 'local' });
       if (err) throw err;
+      // Clear this session's drafts and flags so the next guest starts clean.
+      try {
+        window.sessionStorage.clear();
+      } catch {
+        // storage unavailable
+      }
+      setPendingCode(null);
+      setCodeInput('');
       await ensureUser();
       closeView();
       onAccountSwitched();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      reportAuthError('sign out', err);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const downloadPdf = async () => {
+    setError('');
+    setMessage('');
+    setBusy(true);
+    try {
+      const file = await downloadExportPdf();
+      setPdfFile(file);
+      setMessage('PDF saved.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not build the PDF, try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sharePdf = async () => {
+    if (!pdfFile) return;
+    try {
+      await sharePdfFile(pdfFile);
+    } catch {
+      // share cancelled or unsupported
     }
   };
 
@@ -621,7 +753,7 @@ export default function Account({
               <div className="inline-row">
                 <input id="save-email" type="email" value={email} placeholder="you@example.com" onChange={(e) => setEmail(e.target.value)} />
                 <button type="button" onClick={() => void sendMagicLink()} disabled={busy}>
-                  Send link
+                  Send code
                 </button>
               </div>
               <div className="inline-row">
@@ -629,7 +761,12 @@ export default function Account({
                   Continue with Google
                 </button>
               </div>
-              <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setView('signin'); }}>
+              {signInSuggested && (
+                <button type="button" className="scan-primary" onClick={() => { setError(''); setMessage(''); setSignInSuggested(false); setView('signin'); }}>
+                  Sign in instead
+                </button>
+              )}
+              <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setSignInSuggested(false); setView('signin'); }}>
                 Already have an account? Sign in
               </button>
             </>
@@ -645,7 +782,7 @@ export default function Account({
               <div className="inline-row">
                 <input id="signin-email" type="email" value={signInEmail} placeholder="you@example.com" onChange={(e) => setSignInEmail(e.target.value)} />
                 <button type="button" onClick={() => void sendSignInLink()} disabled={busy}>
-                  Send sign-in link
+                  Send code
                 </button>
               </div>
               <div className="inline-row">
@@ -655,6 +792,58 @@ export default function Account({
               </div>
               <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setView('save'); }}>
                 New here? Save this guest account
+              </button>
+            </>
+          )}
+
+          {view === 'code' && pendingCode && (
+            <>
+              <h2>Enter the 6-digit code</h2>
+              <p className="hint">We sent a code to {pendingCode.email}.</p>
+              <input
+                className="otp-input"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                aria-label="6-digit code"
+                maxLength={6}
+                value={codeInput}
+                onChange={(e) => setCodeInput(sanitizeOtpCode(e.target.value))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void verifyCode();
+                }}
+              />
+              <button type="button" className="scan-primary" onClick={() => void verifyCode()} disabled={busy || codeInput.length !== 6}>
+                Verify
+              </button>
+              <button type="button" className="secondary" onClick={() => void resendCode()} disabled={busy || resendIn > 0}>
+                {resendIn > 0 ? `Resend code (${resendIn}s)` : 'Resend code'}
+              </button>
+              <button type="button" className="link-btn" onClick={() => { setError(''); setMessage(''); setView(pendingCode.mode === 'save' ? 'save' : 'signin'); }}>
+                Change email
+              </button>
+              <button type="button" className="ghost-btn" onClick={closeActive}>
+                Back
+              </button>
+            </>
+          )}
+
+          {view === 'download' && (
+            <>
+              <h2>Download my data</h2>
+              <p className="hint">Your profiles, scans, reactions, credits, orders and event menus. Photos are never included.</p>
+              <button type="button" className="scan-primary" onClick={() => void downloadPdf()} disabled={busy}>
+                {busy ? 'Building…' : 'PDF report'}
+              </button>
+              {pdfFile && typeof navigator !== 'undefined' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [pdfFile] }) && (
+                <button type="button" className="secondary" onClick={() => void sharePdf()}>
+                  Share PDF
+                </button>
+              )}
+              <button type="button" className="secondary" onClick={() => void exportData()} disabled={busy}>
+                Machine-readable file (JSON)
+              </button>
+              <button type="button" className="ghost-btn" onClick={closeActive}>
+                Close
               </button>
             </>
           )}
@@ -781,10 +970,17 @@ export default function Account({
         <div className="settings-credits">
           <p className="credits-big settings-credits-number">{credits === null ? '…' : credits} credits</p>
           <p className="hint">1 credit = 1 household scan · red is always free</p>
-          <button type="button" className="scan-primary settings-buy-btn" onClick={() => setView('buy')} disabled={anonymous}>
+          <button
+            type="button"
+            className="scan-primary settings-buy-btn"
+            onClick={() => {
+              setError('');
+              setMessage('');
+              setView(anonymous ? 'save' : 'buy');
+            }}
+          >
             Buy credits
           </button>
-          {anonymous && <p className="hint">Save your account first</p>}
         </div>
         <Row title="Credit history" onClick={() => setView('credit-history')} />
       </Group>
@@ -871,7 +1067,7 @@ export default function Account({
       <Group title="Privacy and data">
         <Row title="Privacy policy" href="/privacy" />
         <Row title="Terms of use" href="/terms" />
-        <Row title="Download my data" onClick={() => void exportData()} disabled={busy} />
+        <Row title="Download my data" onClick={() => { setPdfFile(null); setError(''); setMessage(''); setView('download'); }} />
         <Row title="Clear history" onClick={() => setView('clear-history')} />
         <Row title="Data sources" onClick={() => setView('sources')} />
       </Group>
@@ -900,12 +1096,6 @@ export default function Account({
           Delete account and data
         </button>
       </div>
-
-      {/* j. Footer */}
-      <footer className="settings-footer">
-        <img src="/brand/lockup-960.png" alt="Healthiyo" width={120} />
-        <p>Not medical advice. Built with Claude Code on Fireworks Nexus.</p>
-      </footer>
 
       {/* j. Footer */}
       <footer className="settings-footer">

@@ -1,6 +1,3 @@
-import { useState } from 'react';
-import { signInWithGoogle, supabase } from '../lib/supabase';
-
 const WELCOMED_KEY = 'healthiyo.welcomed';
 
 export function hasSeenWelcome(): boolean {
@@ -9,42 +6,20 @@ export function hasSeenWelcome(): boolean {
 
 interface Props {
   onGetStarted: () => void;
+  /** "I already have an account" opens the Account tab's sign-in sheet (6-digit code). */
+  onSignIn: () => void;
 }
 
 /** First-open welcome screen (mock 7). Shown once; remembered in localStorage. */
-export default function Welcome({ onGetStarted }: Props) {
-  const [signIn, setSignIn] = useState(false);
-  const [email, setEmail] = useState('');
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-
+export default function Welcome({ onGetStarted, onSignIn }: Props) {
   const getStarted = () => {
     localStorage.setItem(WELCOMED_KEY, 'yes');
     onGetStarted();
   };
 
-  const sendSignInLink = async () => {
-    if (!supabase) return;
-    setError('');
-    setMessage('');
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
-      setError('Enter a valid email address.');
-      return;
-    }
-    setBusy(true);
-    try {
-      const { error: err } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
-        options: { shouldCreateUser: false, emailRedirectTo: window.location.origin },
-      });
-      if (err) throw err;
-      setMessage('Check your email for a sign-in link. You can keep using the app as a guest meanwhile.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(false);
-    }
+  const signIn = () => {
+    localStorage.setItem(WELCOMED_KEY, 'yes');
+    onSignIn();
   };
 
   return (
@@ -85,50 +60,12 @@ export default function Welcome({ onGetStarted }: Props) {
 
       <div className="spacer" />
 
-      {signIn ? (
-        <>
-          <label className="field-label" htmlFor="welcome-email">
-            Email
-          </label>
-          <div className="inline-row">
-            <input
-              id="welcome-email"
-              type="email"
-              value={email}
-              placeholder="you@example.com"
-              onChange={(e) => setEmail(e.target.value)}
-            />
-            <button type="button" className="primary-btn" onClick={() => void sendSignInLink()} disabled={busy}>
-              Send link
-            </button>
-          </div>
-          <button
-            type="button"
-            className="ghost-btn"
-            onClick={() => {
-              setError('');
-              void signInWithGoogle().catch((err) => setError(err instanceof Error ? err.message : String(err)));
-            }}
-          >
-            Sign in with Google
-          </button>
-          <button type="button" className="ghost-btn" onClick={getStarted}>
-            Continue as a guest
-          </button>
-        </>
-      ) : (
-        <>
-          <button type="button" className="primary-btn" onClick={getStarted}>
-            Get started
-          </button>
-          <button type="button" className="ghost-btn" onClick={() => setSignIn(true)}>
-            I already have an account
-          </button>
-        </>
-      )}
-
-      {message && <p className="hint" role="status">{message}</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <button type="button" className="primary-btn" onClick={getStarted}>
+        Get started
+      </button>
+      <button type="button" className="ghost-btn" onClick={signIn}>
+        I already have an account
+      </button>
 
       <p className="fine">
         You start as a guest, no sign-up. Save your account any time to keep it on other phones. Not medical advice.

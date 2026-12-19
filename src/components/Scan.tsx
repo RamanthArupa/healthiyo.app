@@ -11,7 +11,6 @@ import { api } from '../lib/supabase';
 import { readRawCodeFromImage } from '../lib/barcode';
 import { nextCamera, pickCamera, type CameraInfo } from '../lib/camera';
 import { shrinkImage } from '../lib/image';
-import PhotoPickerSheet from './PhotoPickerSheet';
 import DemoMenuCard from './DemoMenuCard';
 import BackButton from './BackButton';
 import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
@@ -45,6 +44,8 @@ interface Props {
   onInitialDone?: () => void;
   /** Opens an event menu inside the app when a menu QR is scanned. */
   onOpenMenu?: (slug: string) => void;
+  /** False while another tab is showing: the camera stops. */
+  active?: boolean;
 }
 
 interface ScanProduct {
@@ -65,6 +66,7 @@ interface ScanResult {
 }
 
 const CAMERA_KEY = 'healthiyo.camera';
+const CAMERA_UNAVAIL_KEY = 'healthiyo.camera.unavailable';
 
 const NUTRIENT_NAMES: Record<string, string> = {
   fat: 'Fat',
@@ -87,7 +89,7 @@ interface FallbackState {
 
 const NO_FIND_SECONDS = 12;
 
-export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits, initialCode, onInitialDone, onOpenMenu }: Props) {
+export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits, initialCode, onInitialDone, onOpenMenu, active }: Props) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -147,7 +149,29 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const [torchSupported, setTorchSupported] = useState(false);
   const [frameReady, setFrameReady] = useState(false);
   const [streamSeq, setStreamSeq] = useState(0);
-  const [photoPicker, setPhotoPicker] = useState(false);
+  const galleryRef = useRef<HTMLInputElement>(null);
+  const [cameraUnavailable, setCameraUnavailable] = useState(() => {
+    try {
+      return window.sessionStorage.getItem(CAMERA_UNAVAIL_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const markCameraUnavailable = useCallback((unavailable: boolean) => {
+    setCameraUnavailable(unavailable);
+    try {
+      if (unavailable) window.sessionStorage.setItem(CAMERA_UNAVAIL_KEY, '1');
+      else window.sessionStorage.removeItem(CAMERA_UNAVAIL_KEY);
+    } catch {
+      // storage unavailable
+    }
+  }, []);
+  const pickFromGallery = () => {
+    if (galleryRef.current) {
+      galleryRef.current.value = '';
+      galleryRef.current.click();
+    }
+  };
 
   const stopCamera = useCallback(() => {
     if (timerRef.current !== null) {
@@ -169,6 +193,11 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   }, []);
 
   useEffect(() => stopCamera, [stopCamera]);
+
+  // The camera stops whenever another tab is showing.
+  useEffect(() => {
+    if (active === false) stopCamera();
+  }, [active, stopCamera]);
 
   // Back-navigation layers: camera, result, fallback card, swap compare, label scan, entry sheet.
   const closeResult = useCallback(() => {
@@ -405,6 +434,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       }
       setCameraOn(false);
       setFrameReady(false);
+      // Permission denied, missing or busy camera: remember for the session and offer the gallery.
+      markCameraUnavailable(true);
       if (name === 'NotAllowedError' || name === 'SecurityError') {
         setError('Camera is blocked. Allow camera access for this site in your browser settings, then try again — or type the barcode below.');
       } else {
@@ -435,10 +466,15 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     setStreamSeq((n) => n + 1);
     void listCameras();
     return true;
-  }, [listCameras]);
+  }, [listCameras, markCameraUnavailable]);
 
   const startCamera = async () => {
     unlockSpeech();
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      markCameraUnavailable(true);
+      setError("Camera isn't available, so choose a photo of the barcode or QR code.");
+      return;
+    }
     const remembered = localStorage.getItem(CAMERA_KEY);
     const ok = await openCamera(remembered);
     if (!ok) return;
@@ -479,12 +515,12 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       const blob = await (await fetch(dataUrl)).blob();
       const raw = await readRawCodeFromImage(blob);
       if (fallbackAfterPhoto(raw)) {
-        setFallback({ detail: 'No barcode found in this photo', barcode: null, retry: () => setPhotoPicker(true) });
+        setFallback({ detail: 'No barcode found in this photo', barcode: null, retry: () => pickFromGallery() });
         return;
       }
       const handled = handleDecodedText(raw as string);
       if (!handled) {
-        setFallback({ detail: 'No barcode found in this photo', barcode: null, retry: () => setPhotoPicker(true) });
+        setFallback({ detail: 'No barcode found in this photo', barcode: null, retry: () => pickFromGallery() });
       }
     } catch {
       setError('Could not read that photo.');
@@ -639,7 +675,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             onClick={() => {
               unlockSpeech();
               hideDemo();
-              setEntryOpen(true);
+              if (cameraUnavailable) pickFromGallery();
+              else setEntryOpen(true);
             }}
             disabled={busy}
           >
@@ -649,6 +686,21 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             </svg>
             Scan
           </button>
+          {cameraUnavailable && (
+            <div className="camera-unavailable-note">
+              <p className="hint">Camera isn't available, so choose a photo of the barcode or QR code.</p>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  markCameraUnavailable(false);
+                  void startCamera();
+                }}
+              >
+                Try the camera again
+              </button>
+            </div>
+          )}
 
           <div className="scan-divider" role="separator">
             <span>or type the number</span>
@@ -758,29 +810,31 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Scan" onClick={closeEntry}>
           <section className="install-sheet entry-sheet" onClick={(e) => e.stopPropagation()} {...entrySwipe}>
             <div className="install-grabber" aria-hidden="true" />
+            {!cameraUnavailable && (
+              <button
+                type="button"
+                className="entry-row"
+                onClick={() => {
+                  closeEntry();
+                  void startCamera();
+                }}
+              >
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                  <circle cx="12" cy="13" r="3.5" />
+                </svg>
+                <span>
+                  <strong>Use camera</strong>
+                  <span className="hint">Point at a barcode or menu QR code</span>
+                </span>
+              </button>
+            )}
             <button
               type="button"
               className="entry-row"
               onClick={() => {
                 closeEntry();
-                void startCamera();
-              }}
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-                <circle cx="12" cy="13" r="3.5" />
-              </svg>
-              <span>
-                <strong>Use camera</strong>
-                <span className="hint">Point at a barcode or menu QR code</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              className="entry-row"
-              onClick={() => {
-                closeEntry();
-                setPhotoPicker(true);
+                pickFromGallery();
               }}
             >
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -788,8 +842,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                 <path d="M3 16l5-5 4 4 3-3 6 6" />
               </svg>
               <span>
-                <strong>Upload a photo</strong>
-                <span className="hint">Take a photo or choose one from your gallery</span>
+                <strong>Choose from gallery</strong>
+                <span className="hint">A photo of the barcode or menu QR code</span>
               </span>
             </button>
             <button type="button" className="ghost-btn" onClick={closeEntry}>
@@ -799,7 +853,17 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         </div>
       )}
 
-      <PhotoPickerSheet open={photoPicker} onClose={() => setPhotoPicker(false)} onFile={(f) => void onPickedPhoto(f)} />
+      <input
+        ref={galleryRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void onPickedPhoto(file);
+        }}
+      />
 
       {result && (
         <article className="card result-card">

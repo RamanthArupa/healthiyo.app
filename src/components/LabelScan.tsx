@@ -154,13 +154,12 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
     <div className="sheet label-sheet">
       <div className="onb-top-row">
         <BackButton onClick={onClose} />
-        <span className="step-count">Photograph the label</span>
       </div>
 
       {!result && (
         <>
           <h1 className="label-title">Read the label</h1>
-          <p className="hint label-lead">Take up to 3 photos. Each is shrunk to 1280 px before it leaves your phone.</p>
+          <p className="hint label-lead">Add up to 3 photos: nutrition panel, ingredients and barcode.</p>
 
           {SLOTS.map((slot) => (
             <div key={slot.kind} className={`label-slot${photos[slot.kind] ? ' has-photo' : ''}`}>

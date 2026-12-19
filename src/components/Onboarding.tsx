@@ -23,7 +23,7 @@ import {
   type ProfileData,
 } from '../../shared/profile';
 import { api } from '../lib/supabase';
-import { addDemoProfiles, createProfile, updateProfile, type ProfileRow } from '../lib/profiles';
+import { addDemoProfiles, createProfile, deleteProfile, updateProfile, type ProfileRow } from '../lib/profiles';
 
 interface Props {
   initial?: ProfileRow | null;
@@ -81,6 +81,20 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel 
   const [loadingFollowUps, setLoadingFollowUps] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
+
+  const removeProfile = async () => {
+    if (!initial) return;
+    setSaving(true);
+    try {
+      await deleteProfile(initial.id);
+      onSaved();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
   const initialDataRef = useRef(initial?.data ?? emptyProfileData('adult'));
   const requestClose = useBackLayer({
     id: 'onboarding',
@@ -543,6 +557,25 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel 
               )}
             </div>
             <p className="hint">What Healthiyo sends to the AI: the age group and the options above. Never the nickname.</p>
+            {initial && (
+              <div className="profile-delete-row">
+                {confirmDel ? (
+                  <>
+                    <span className="hint">Delete {initial.label}? Their scans and reactions are removed too.</span>
+                    <button type="button" className="danger-btn" onClick={() => void removeProfile()} disabled={saving}>
+                      Delete
+                    </button>
+                    <button type="button" className="secondary" onClick={() => setConfirmDel(false)}>
+                      Keep
+                    </button>
+                  </>
+                ) : (
+                  <button type="button" className="link-btn danger" onClick={() => setConfirmDel(true)}>
+                    Delete profile
+                  </button>
+                )}
+              </div>
+            )}
           </>
         )}
 

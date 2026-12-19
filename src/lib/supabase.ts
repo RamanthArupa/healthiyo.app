@@ -1,23 +1,40 @@
 import { createClient } from '@supabase/supabase-js';
+import { getCaptchaToken } from './captcha';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
-export const supabase = url && key ? createClient(url, key) : null;
+export const supabase =
+  url && key
+    ? createClient(url, key, {
+        auth: {
+          flowType: 'pkce',
+          persistSession: true,
+          autoRefreshToken: true,
+          detectSessionInUrl: true,
+        },
+      })
+    : null;
 
-/** Returns the current user, creating an anonymous guest on first open. */
+/** Returns the current user, creating an anonymous guest on first open (with a Turnstile token if configured). */
 export async function ensureUser() {
   if (!supabase) throw new Error('Supabase env vars are missing');
   const { data } = await supabase.auth.getSession();
   if (data.session) return data.session.user;
-  const { data: created, error } = await supabase.auth.signInAnonymously();
+  const captchaToken = await getCaptchaToken();
+  const { data: created, error } = await supabase.auth.signInAnonymously(
+    captchaToken ? { options: { captchaToken } } : undefined,
+  );
   if (error || !created.user) throw error ?? new Error('Anonymous sign-in failed');
   return created.user;
 }
 
 export async function signInWithGoogle(): Promise<void> {
   if (!supabase) throw new Error('Supabase env vars are missing');
-  const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } });
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo: `${window.location.origin}/auth/callback` },
+  });
   if (error) throw error;
 }
 

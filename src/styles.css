@@ -3073,3 +3073,387 @@ textarea {
 .settings-sub .card p {
   margin: 0 0 10px;
 }
+
+/* --- Header (app bar), person pill, skeleton ------------------------------ */
+
+.topbar {
+  height: calc(56px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 16px 0;
+  border-bottom: 1px solid transparent;
+  align-items: center;
+}
+
+.topbar.scrolled {
+  border-bottom-color: var(--line);
+}
+
+.brand-logos {
+  gap: 8px;
+}
+
+.credits-chip {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.skeleton {
+  display: inline-block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--line) 25%, #eef2f7 50%, var(--line) 75%);
+  background-size: 200% 100%;
+}
+
+.skeleton-chip {
+  width: 22px;
+  height: 12px;
+}
+
+.skeleton-row {
+  display: block;
+  height: 44px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: skeleton-shimmer 1.2s linear infinite;
+  }
+  @keyframes skeleton-shimmer {
+    from {
+      background-position: 200% 0;
+    }
+    to {
+      background-position: -200% 0;
+    }
+  }
+}
+
+.switcher.person-pill {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 0 4px;
+  border-radius: 999px;
+  background: var(--blue-tint);
+  color: var(--blue-dark);
+  position: relative;
+  min-width: 0;
+}
+
+.pill-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+}
+
+.person-pill select {
+  appearance: none;
+  -webkit-appearance: none;
+  width: auto;
+  max-width: 110px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  color: var(--blue-dark);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 0 2px;
+  min-height: 0;
+  height: 32px;
+  cursor: pointer;
+}
+
+.pill-chevron {
+  flex: none;
+}
+
+/* --- Tab bar: 64 px, icons + labels, active dot --------------------------- */
+
+.tabbar {
+  height: calc(64px + env(safe-area-inset-bottom));
+  padding: 4px 0 env(safe-area-inset-bottom);
+  align-items: stretch;
+}
+
+.tabbar button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 56px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 150ms var(--ease);
+}
+
+.tabbar button:active {
+  opacity: 0.7;
+}
+
+.tabbar button.active {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.tab-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tab-active-dot {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--brand-green);
+}
+
+.tab-label {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+/* --- Tab crossfade + sheet timing ----------------------------------------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  .screen.active {
+    animation: screen-in 160ms var(--ease) both;
+  }
+  @keyframes screen-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  .install-backdrop {
+    animation: backdrop-in 160ms var(--ease) both;
+  }
+  .install-sheet {
+    animation: sheet-up 220ms var(--ease) both;
+  }
+}
+
+/* --- OTP code input, Coming soon switches --------------------------------- */
+
+.otp-input {
+  height: 56px;
+  font-size: 26px;
+  letter-spacing: 8px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  margin: 4px 0 8px;
+}
+
+.settings-sheet .otp-input {
+  width: 100%;
+}
+
+.coming-switch-row,
+.coming-switch-row {
+  padding: 0;
+  min-height: 44px;
+}
+
+/* --- Profiles: compact cards ---------------------------------------------- */
+
+.profiles-voice-row {
+  padding: 0;
+  overflow: hidden;
+}
+
+.profile-compact {
+  padding: 0;
+  overflow: hidden;
+}
+
+.profile-compact-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  font-weight: 500;
+}
+
+.profile-avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 1.05rem;
+}
+
+.profile-compact-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.profile-compact-name {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.profile-chips {
+  margin: 4px 0 0;
+  gap: 6px;
+}
+
+.profile-reaction-row {
+  border-top: 1px solid var(--line);
+  padding: 0 14px 0 56px;
+}
+
+.profile-reaction-btn {
+  background: transparent;
+  padding: 10px 0;
+  min-height: 44px;
+  width: 100%;
+  text-align: left;
+}
+
+.profile-delete-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+/* --- History: household rows, detail, menu ---------------------------------- */
+
+.week-nav {
+  align-items: center;
+}
+
+.week-arrow {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.history-household-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  background: transparent;
+  color: var(--ink);
+  padding: 10px 0;
+  min-height: 52px;
+  text-align: left;
+  font-weight: 400;
+  border-bottom: 1px solid var(--line);
+}
+
+.history-household-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.history-household-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.history-menu-wrap {
+  position: relative;
+}
+
+.history-menu {
+  position: absolute;
+  right: 0;
+  top: 44px;
+  z-index: 30;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(14, 27, 46, 0.14);
+  min-width: 170px;
+  overflow: hidden;
+}
+
+.history-menu-item {
+  display: block;
+  width: 100%;
+  background: var(--card);
+  color: var(--ink);
+  text-align: left;
+  padding: 10px 14px;
+  border-radius: 0;
+  font-weight: 500;
+  min-height: 44px;
+}
+
+.history-menu-item + .history-menu-item {
+  border-top: 1px solid var(--line);
+}
+
+.history-menu-danger {
+  color: var(--avoid);
+}
+
+/* --- Small fixes ----------------------------------------------------------- */
+
+.scan-primary:disabled {
+  background: var(--line);
+  color: var(--muted);
+  opacity: 1;
+  box-shadow: none;
+}
+
+.camera-unavailable-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.camera-unavailable-note .hint {
+  margin: 0;
+}
+
+.voice-orb {
+  background: radial-gradient(circle at 35% 30%, #a6dcff 0%, var(--blue) 42%, var(--brand-green) 100%);
+  filter: blur(0.4px);
+  box-shadow: inset 0 2px 6px rgba(255, 255, 255, 0.45), 0 6px 16px rgba(0, 107, 221, 0.28), 0 0 0 4px rgba(66, 204, 74, 0.12);
+}

@@ -45,7 +45,7 @@ export default function Sparkle({ size = 96, label }: Props) {
         </svg>
         <img src="/brand/mark-128.png" alt="" width={markSize} aria-hidden="true" />
       </div>
-      <p className="sparkle-label">{label}</p>
+      {label ? <p className="sparkle-label">{label}</p> : null}
     </div>
   );
 }

@@ -70,10 +70,21 @@ export default function ComingSoon({ onClose }: Props) {
             {pack.next && <span className="pill">Next</span>}
           </div>
           <p className="hint">{pack.detail}</p>
-          <label className="check-row">
-            <input type="checkbox" checked={notified.has(pack.id)} onChange={() => void toggle(pack.id)} />
-            Notify me
-          </label>
+          <div className="settings-row settings-row-static coming-switch-row">
+            <span className="settings-row-text">
+              <span className="settings-row-title">Notify me</span>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={notified.has(pack.id)}
+              aria-label={`Notify me about ${pack.title}`}
+              className={`switch${notified.has(pack.id) ? ' on' : ''}`}
+              onClick={() => void toggle(pack.id)}
+            >
+              <span className="switch-knob" />
+            </button>
+          </div>
         </div>
       ))}
     </div>

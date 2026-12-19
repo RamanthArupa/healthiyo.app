@@ -26,11 +26,13 @@ import InstallPrompt from './components/InstallPrompt';
 import Sparkle from './components/Sparkle';
 import { dismissedRecently } from './lib/install';
 import { applyUpdate, initSW, onUpdateReady } from './lib/sw';
+import AuthCallback from './components/AuthCallback';
 
 /** /m/<slug> serves the public event menu page; anything else is the app. */
 const MENU_SLUG = /^\/m\/([a-z0-9]{10})$/.exec(window.location.pathname)?.[1] ?? null;
 const SHARED_BARCODE = /^\/p\/(\d{8,14})$/.exec(window.location.pathname)?.[1] ?? null;
 const LEGAL_PAGE = window.location.pathname === '/privacy' ? 'privacy' : window.location.pathname === '/terms' ? 'terms' : null;
+const AUTH_CALLBACK = window.location.pathname === '/auth/callback';
 const SCAN_PARAM = (() => {
   const v = new URLSearchParams(window.location.search).get('scan');
   return v && /^\d{8,14}$/.test(v) ? v : null;
@@ -62,6 +64,12 @@ export default function App() {
   const [offline, setOffline] = useState(!navigator.onLine);
   const [updateReady, setUpdateReady] = useState(false);
   const [wipeKey, setWipeKey] = useState(0);
+  const [authCallback, setAuthCallback] = useState(AUTH_CALLBACK);
+  const [toast, setToast] = useState('');
+  const [accountPrompt, setAccountPrompt] = useState<'signin' | 'save' | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+  // Tabs stay mounted once visited so switching never shows a blank page.
+  const [visited, setVisited] = useState<Set<Tab>>(() => new Set<Tab>(['profiles']));
 
   const tabs = TABS;
 
@@ -95,6 +103,7 @@ export default function App() {
   const refreshAll = useCallback(() => {
     void loadProfiles();
     void loadReactions();
+    window.dispatchEvent(new Event('healthiyo:history-refresh'));
   }, [loadProfiles, loadReactions]);
 
   useEffect(() => {
@@ -117,10 +126,30 @@ export default function App() {
 
     const sub = supabase?.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
-      if (session?.user) void loadCredits();
+      if (session?.user) {
+        // Any auth change refreshes everything (no stale "Guest" after sign-in).
+        void loadCredits();
+        void loadProfiles();
+        void loadReactions();
+      }
     });
     return () => sub?.data.subscription.unsubscribe();
   }, [loadProfiles, loadReactions, loadCredits]);
+
+  // App bar bottom border appears only once the page is scrolled.
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Toast auto-hides.
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(''), 4000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
   // Offline banner.
   useEffect(() => {
@@ -179,12 +208,26 @@ export default function App() {
   const switchTab = (next: Tab) => {
     if (next === tab) return;
     hideDemoEverywhere();
+    setVisited((v) => (v.has(next) ? v : new Set(v).add(next)));
     if (tab !== 'scan' && next === 'scan') {
       closeTabLayer();
       return;
     }
     setTab(next);
     setWipeKey((k) => k + 1);
+  };
+
+  /** After sign-in / sign-out: drop in-memory data first so nothing stale shows, then reload. */
+  const onAccountSwitched = () => {
+    setProfiles([]);
+    setReactions([]);
+    setCredits(null);
+    setSelectedId('everyone');
+    setVisited(new Set<Tab>(['account']));
+    void loadProfiles();
+    void loadReactions();
+    void loadCredits();
+    window.dispatchEvent(new Event('healthiyo:history-refresh'));
   };
 
   // Own install card after the first verdict of a session (mock 8).
@@ -203,6 +246,23 @@ export default function App() {
     void loadProfiles();
   };
 
+  if (authCallback) {
+    return (
+      <AuthCallback
+        onDone={({ email, error }) => {
+          window.history.replaceState({ healthiyoLayer: 'scan-home' }, '', '/');
+          setAuthCallback(false);
+          setToast(error ? error : email ? `Signed in as ${email}` : 'Signed in');
+          setVisited((v) => new Set(v).add('account'));
+          setTab('account');
+          void loadCredits();
+          void loadProfiles();
+          void loadReactions();
+        }}
+      />
+    );
+  }
+
   if (sharedBarcode) {
     return <PublicProduct barcode={sharedBarcode} onBack={() => nav.requestClose('deep-link')} />;
   }
@@ -212,7 +272,18 @@ export default function App() {
   }
 
   if (showWelcome) {
-    return <Welcome onGetStarted={afterWelcome} />;
+    return (
+      <Welcome
+        onGetStarted={afterWelcome}
+        onSignIn={() => {
+          setShowWelcome(false);
+          setAccountPrompt('signin');
+          setVisited((v) => new Set(v).add('account'));
+          setTab('account');
+          void loadProfiles();
+        }}
+      />
+    );
   }
 
   if (menuSlug) {
@@ -303,29 +374,77 @@ export default function App() {
 
   const goBuyCredits = () => switchTab(goBuyCreditsTarget());
 
+  const viewingProfile = profiles.find((p) => p.id === selectedId);
+  const viewingLabel = viewingProfile?.label ?? 'Everyone';
+  const viewingInitial = viewingProfile ? viewingProfile.label.slice(0, 1).toUpperCase() : '';
+
+  const tabIcon = (id: Tab) => {
+    const common = { width: 24, height: 24, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
+    if (id === 'scan') {
+      return (
+        <svg {...common}>
+          <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 9v6M10 9v6M13 9v6M17 9v6" />
+        </svg>
+      );
+    }
+    if (id === 'history') {
+      return (
+        <svg {...common}>
+          <circle cx="12" cy="12" r="8.5" />
+          <path d="M12 7.5V12l3 2" />
+        </svg>
+      );
+    }
+    if (id === 'profiles') {
+      return (
+        <svg {...common}>
+          <circle cx="9" cy="9" r="3.2" />
+          <path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5" />
+          <circle cx="17" cy="8" r="2.4" />
+          <path d="M16 13.6c2.4 0 4 1.3 4.6 3.9" />
+        </svg>
+      );
+    }
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="8.5" r="3.5" />
+        <path d="M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" />
+      </svg>
+    );
+  };
+
   return (
     <div className="app">
-      <header className="topbar">
+      <header className={`topbar${scrolled ? ' scrolled' : ''}`}>
         <div className="brand">
           <span className="brand-logos">
-            <img src="/brand/mark-128.png" alt="" width={28} aria-hidden="true" />
-            <img src="/brand/wordmark-480.png" alt="Healthiyo" height={20} />
-          </span>
-          <span className="hint">
-            Is this safe for my family? ·{' '}
-            <button type="button" className="link-btn inline-link" onClick={() => setShowComingSoon(true)}>
-              Coming soon
-            </button>
+            <img src="/brand/mark-128.png" alt="" width={32} height={32} aria-hidden="true" />
+            <img src="/brand/wordmark-480.png" alt="Healthiyo" width={126} height={20} />
           </span>
         </div>
         <div className="top-right">
-          <span className="credits-chip" title="Scan credits">
-            {credits === null ? '…' : credits} credits
+          <span className="credits-chip" title="Scan credits" aria-label={credits === null ? 'Loading scan credits' : `${credits} scan credits`}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v10M9 9.5h4.5a2 2 0 0 1 0 4H10a2 2 0 0 0 0 4H15" />
+            </svg>
+            {credits === null ? <span className="skeleton skeleton-chip" aria-hidden="true" /> : <span className="credits-num">{credits}</span>}
           </span>
-          <label className="switcher">
+          <label className="switcher person-pill">
             <span className="sr-only">Viewing for</span>
+            <span className="pill-avatar" aria-hidden="true">
+              {viewingInitial ? viewingInitial : (
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="9" cy="9" r="3.2" />
+                  <path d="M3.5 19c.8-3 3-4.5 5.5-4.5s4.7 1.5 5.5 4.5" />
+                  <circle cx="17" cy="8" r="2.4" />
+                  <path d="M16 13.6c2.4 0 4 1.3 4.6 3.9" />
+                </svg>
+              )}
+            </span>
             <select
               value={selectedId}
+              aria-label={`Viewing for ${viewingLabel}`}
               onChange={(e) => {
                 hideDemoEverywhere();
                 setSelectedId(e.target.value);
@@ -338,6 +457,9 @@ export default function App() {
                 </option>
               ))}
             </select>
+            <svg className="pill-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M6 9l6 6 6-6" />
+            </svg>
           </label>
         </div>
       </header>
@@ -353,81 +475,92 @@ export default function App() {
         {!ready && (
           <div className="start-loader">
             <img src="/brand/lockup-960.png" alt="Healthiyo" width={240} />
-            <Sparkle size={72} label={status} />
+            <Sparkle size={72} label="" />
           </div>
         )}
 
-        <div className="screen" key={tab}>
-        {ready && tab === 'profiles' && (
-          <Profiles
-            profiles={profiles}
-            reactions={reactions}
-            onAdd={() => setEditing('new')}
-            onEdit={(p) => setEditing(p)}
-            onChanged={refreshAll}
-            onLogHomemade={(profileId) =>
-              setReactionDraft({ profileId, foodName: '', source: 'homemade' })
-            }
-            onVoiceSetup={() => setShowVoice(true)}
-          />
+        {ready && visited.has('profiles') && (
+          <div className={`screen${tab === 'profiles' ? ' active' : ''}`} hidden={tab !== 'profiles'}>
+            <Profiles
+              profiles={profiles}
+              reactions={reactions}
+              onAdd={() => setEditing('new')}
+              onEdit={(p) => setEditing(p)}
+              onChanged={refreshAll}
+              onLogHomemade={(profileId) => setReactionDraft({ profileId, foodName: '', source: 'homemade' })}
+              onVoiceSetup={() => setShowVoice(true)}
+            />
+          </div>
         )}
-        {ready && tab === 'scan' && (
-          <Scan
-            profiles={profiles}
-            reactions={reactions}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
-            onFlagReaction={setReactionDraft}
-            onCredits={setCredits}
-            onBuyCredits={goBuyCredits}
-            initialCode={pendingScan}
-            onInitialDone={() => setPendingScan(null)}
-            onOpenMenu={(slug) => setMenuSlug(slug)}
-          />
+        {ready && visited.has('scan') && (
+          <div className={`screen${tab === 'scan' ? ' active' : ''}`} hidden={tab !== 'scan'}>
+            <Scan
+              profiles={profiles}
+              reactions={reactions}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+              onFlagReaction={setReactionDraft}
+              onCredits={setCredits}
+              onBuyCredits={goBuyCredits}
+              initialCode={pendingScan}
+              onInitialDone={() => setPendingScan(null)}
+              onOpenMenu={(slug) => setMenuSlug(slug)}
+              active={tab === 'scan'}
+            />
+          </div>
         )}
-        {ready && tab === 'history' && (
-          <History
-            profiles={profiles}
-            reactions={reactions}
-            selectedId={selectedId}
-            onFlagScan={flagScan}
-            onChanged={refreshAll}
-            onGoScan={() => switchTab('scan')}
-          />
+        {ready && visited.has('history') && (
+          <div className={`screen${tab === 'history' ? ' active' : ''}`} hidden={tab !== 'history'}>
+            <History
+              profiles={profiles}
+              reactions={reactions}
+              selectedId={selectedId}
+              onFlagScan={flagScan}
+              onChanged={refreshAll}
+              onGoScan={() => switchTab('scan')}
+            />
+          </div>
         )}
-        {ready && tab === 'account' && (
-          <Account
-            user={user}
-            credits={credits}
-            profilesCount={profiles.length}
-            onCreditsChanged={() => void loadCredits()}
-            onAccountSwitched={() => {
-              void loadProfiles();
-              void loadReactions();
-              void loadCredits();
-            }}
-            onGoProfiles={() => switchTab('profiles')}
-            onVoiceSetup={() => setShowVoice(true)}
-            onHistoryCleared={() => {
-              refreshAll();
-            }}
-            onShowInstall={() => setShowInstall(true)}
-            onShowRouting={() => setShowRouting(true)}
-            onShowComingSoon={() => setShowComingSoon(true)}
-            onShowMenus={() => setShowMenus(true)}
-          />
+        {ready && visited.has('account') && (
+          <div className={`screen${tab === 'account' ? ' active' : ''}`} hidden={tab !== 'account'}>
+            <Account
+              user={user}
+              credits={credits}
+              profilesCount={profiles.length}
+              onCreditsChanged={() => void loadCredits()}
+              onAccountSwitched={onAccountSwitched}
+              onGoProfiles={() => switchTab('profiles')}
+              onVoiceSetup={() => setShowVoice(true)}
+              onHistoryCleared={() => {
+                refreshAll();
+              }}
+              onShowInstall={() => setShowInstall(true)}
+              onShowRouting={() => setShowRouting(true)}
+              onShowComingSoon={() => setShowComingSoon(true)}
+              onShowMenus={() => setShowMenus(true)}
+              initialSheet={accountPrompt}
+              onInitialSheetUsed={() => setAccountPrompt(null)}
+            />
+          </div>
         )}
-        </div>
 
-        <footer className="attribution">
-          Product data from Open Food Facts and Open Beauty Facts (ODbL). Not medical advice.
-        </footer>
+        {tab === 'scan' && (
+          <footer className="attribution">
+            Product data from Open Food Facts and Open Beauty Facts (ODbL). Not medical advice.
+          </footer>
+        )}
       </main>
 
       <InstallPrompt open={showInstall} onClose={() => setShowInstall(false)} />
 
-      {updateReady && (
+      {toast && (
         <div className="update-toast" role="status">
+          {toast}
+        </div>
+      )}
+
+      {updateReady && (
+        <div className="update-toast update-toast-top" role="status">
           New version ready
           <button type="button" onClick={applyUpdate}>
             Reload
@@ -444,13 +577,11 @@ export default function App() {
             aria-current={tab === t.id ? 'page' : undefined}
             onClick={() => switchTab(t.id)}
           >
-            {t.id === 'account' && (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ marginRight: 4, verticalAlign: '-3px' }}>
-                <circle cx="12" cy="8.5" r="3.5" />
-                <path d="M5 20c1-3.6 3.8-5.5 7-5.5s6 1.9 7 5.5" />
-              </svg>
-            )}
-            {t.label}
+            <span className="tab-icon-wrap">
+              {tab === t.id && <span className="tab-active-dot" aria-hidden="true" />}
+              {tabIcon(t.id)}
+            </span>
+            <span className="tab-label">{t.label}</span>
           </button>
         ))}
       </nav>
