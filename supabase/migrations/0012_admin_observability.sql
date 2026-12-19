@@ -3,7 +3,7 @@
 -- policies (service role only). Retention: 90 days via obs_prune().
 
 -- ---------------------------------------------------------------- api_requests
-create table public.api_requests (
+create table if not exists public.api_requests (
   id bigint generated always as identity primary key,
   at timestamptz not null default now(),
   route text not null,
@@ -12,13 +12,13 @@ create table public.api_requests (
   owner_hash text
 );
 
-create index api_requests_at_idx on public.api_requests (at);
-create index api_requests_route_at_idx on public.api_requests (route, at);
+create index if not exists api_requests_at_idx on public.api_requests (at);
+create index if not exists api_requests_route_at_idx on public.api_requests (route, at);
 
 alter table public.api_requests enable row level security;
 
 -- ---------------------------------------------------------------- api_errors
-create table public.api_errors (
+create table if not exists public.api_errors (
   id bigint generated always as identity primary key,
   at timestamptz not null default now(),
   route text not null,
@@ -27,25 +27,25 @@ create table public.api_errors (
   message text not null
 );
 
-create index api_errors_at_idx on public.api_errors (at);
-create index api_errors_route_idx on public.api_errors (route, at);
+create index if not exists api_errors_at_idx on public.api_errors (at);
+create index if not exists api_errors_route_idx on public.api_errors (route, at);
 
 alter table public.api_errors enable row level security;
 
 -- ---------------------------------------------------------------- admin_audit
-create table public.admin_audit (
+create table if not exists public.admin_audit (
   id bigint generated always as identity primary key,
   at timestamptz not null default now(),
   admin_id uuid not null,
   route text not null
 );
 
-create index admin_audit_at_idx on public.admin_audit (at);
+create index if not exists admin_audit_at_idx on public.admin_audit (at);
 
 alter table public.admin_audit enable row level security;
 
 -- ---------------------------------------------------------------- menu_metrics_daily
-create table public.menu_metrics_daily (
+create table if not exists public.menu_metrics_daily (
   day date primary key,
   views int not null default 0,
   unlocks int not null default 0,
@@ -56,7 +56,7 @@ alter table public.menu_metrics_daily enable row level security;
 
 -- ---------------------------------------------------------------- events allowlist
 -- Keep EVERY value 0006 + 0011 allow; add qr_menu / locked / free_red.
-alter table public.events drop constraint events_source_check;
+alter table public.events drop constraint if exists events_source_check;
 
 alter table public.events add constraint events_source_check check (source is null or source in (
   'gut-comfort',
