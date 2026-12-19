@@ -3614,3 +3614,119 @@ h1,
     width: 100%;
   }
 }
+
+/* --- Account sheets as portals, toast, profile menu, header wordmark ------- */
+
+.sheet-backdrop {
+  z-index: 80;
+}
+
+.discard-sheet {
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(64px + env(safe-area-inset-bottom) + 14px);
+  transform: translateX(-50%);
+  z-index: 90;
+  max-width: min(440px, calc(100vw - 24px));
+  width: max-content;
+  background: var(--ink);
+  color: #fff;
+  font-size: 0.92rem;
+  font-weight: 500;
+  padding: 10px 16px;
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(14, 27, 46, 0.25);
+  text-align: center;
+}
+
+.app-toast-error {
+  background: var(--avoid);
+  cursor: pointer;
+}
+
+/* Header: brand never shrinks, the right side shrinks instead. */
+.topbar .brand-logos {
+  flex: none;
+}
+
+.topbar .brand-logos img {
+  flex: none;
+  object-fit: contain;
+}
+
+.topbar .brand-logos img:first-child {
+  width: 32px;
+  height: 32px;
+}
+
+.topbar .brand-logos img:last-child {
+  height: 20px;
+  width: auto;
+  max-width: none;
+}
+
+.credits-chip,
+.person-pill {
+  min-width: 0;
+}
+
+.person-pill select {
+  max-width: 96px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+/* Profile card ⋯ menu */
+.profile-compact-head {
+  display: flex;
+  align-items: flex-start;
+}
+
+.profile-compact-head .profile-compact-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.profile-more-wrap {
+  position: relative;
+  flex: none;
+  padding: 6px 6px 0 0;
+}
+
+.profile-more-menu {
+  top: 44px;
+  right: 6px;
+}
+
+.danger-outline-btn {
+  background: transparent;
+  color: var(--avoid);
+  border: 1.5px solid var(--avoid);
+  border-radius: 12px;
+  min-height: 44px;
+  padding: 0 16px;
+  font-weight: 600;
+}
+
+/* Tab fade: opacity only, 120 ms, off under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .screen.active {
+    animation: screen-fade 120ms var(--ease) both;
+  }
+  @keyframes screen-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

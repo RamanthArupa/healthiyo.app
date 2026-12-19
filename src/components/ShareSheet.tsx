@@ -3,7 +3,8 @@
 import { useMemo, useState } from 'react';
 import { buildShareText, shareUrl, type ShareInput } from '../../shared/share';
 import { logShare, performShare } from '../lib/share';
-import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
+import { useBackLayer } from '../lib/useBackLayer';
+import Sheet from './Sheet';
 
 interface Props {
   open: boolean;
@@ -17,7 +18,6 @@ export default function ShareSheet({ open, onClose, input }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const close = useBackLayer({ id: 'share-sheet', kind: 'sheet', active: open, onClose });
-  const swipe = useSwipeDown(close);
 
   const text = useMemo(
     () => buildShareText({ ...input, includeNicknames, includeReason }),
@@ -47,9 +47,7 @@ export default function ShareSheet({ open, onClose, input }: Props) {
   };
 
   return (
-    <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Share result" onClick={close}>
-      <section className="install-sheet share-sheet" onClick={(e) => e.stopPropagation()} {...swipe}>
-        <div className="install-grabber" aria-hidden="true" />
+    <Sheet onClose={close} label="Share result" className="share-sheet">
         <h2>Share this result</h2>
 
         <div className="share-bubble-wrap">
@@ -109,7 +107,6 @@ export default function ShareSheet({ open, onClose, input }: Props) {
         <button type="button" className="ghost-btn" onClick={() => void send(true)} disabled={busy}>
           More options
         </button>
-      </section>
-    </div>
+    </Sheet>
   );
 }

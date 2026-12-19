@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { nav } from '../lib/nav';
+import Sheet from './Sheet';
 
 export default function DiscardDialog() {
   const [pending, setPending] = useState<string | null>(null);
@@ -15,17 +16,15 @@ export default function DiscardDialog() {
   if (!pending) return null;
 
   return (
-    <div className="install-backdrop discard-backdrop" role="alertdialog" aria-modal="true" aria-label="Discard changes?">
-      <div className="discard-dialog">
-        <p className="fallback-title">Discard changes?</p>
-        <p className="hint">What you've entered on this screen will be lost.</p>
-        <button type="button" className="scan-primary" onClick={() => nav.keepEditing()}>
-          Keep editing
-        </button>
-        <button type="button" className="scan-secondary" onClick={() => nav.discard()}>
-          Discard
-        </button>
-      </div>
-    </div>
+    <Sheet onClose={() => nav.keepEditing()} label="Discard changes?" className="discard-sheet">
+      <p className="fallback-title">Discard changes?</p>
+      <p className="hint">What you've entered on this screen will be lost.</p>
+      <button type="button" className="scan-primary" onClick={() => nav.keepEditing()}>
+        Keep editing
+      </button>
+      <button type="button" className="scan-secondary" onClick={() => nav.discard()}>
+        Discard
+      </button>
+    </Sheet>
   );
 }

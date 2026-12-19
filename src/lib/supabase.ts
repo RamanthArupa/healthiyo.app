@@ -1,8 +1,10 @@
 import { createClient } from '@supabase/supabase-js';
 import { getCaptchaToken } from './captcha';
 
-const url = import.meta.env.VITE_SUPABASE_URL;
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+// import.meta.env is undefined when these modules are imported by node tests.
+const env = ((import.meta as { env?: Record<string, string | undefined> }).env ?? {}) as Record<string, string | undefined>;
+const url = env.VITE_SUPABASE_URL;
+const key = env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 export const supabase =
   url && key

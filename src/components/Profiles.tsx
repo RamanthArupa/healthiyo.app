@@ -5,8 +5,11 @@ import {
   CONDITION_LABELS,
   DIET_LABELS,
 } from '../../shared/profile';
-import { addDemoProfiles, type ProfileRow } from '../lib/profiles';
+import { addDemoProfiles, deleteProfile, type ProfileRow } from '../lib/profiles';
 import type { ReactionRecord } from '../../shared/reactions';
+import { useBackLayer } from '../lib/useBackLayer';
+import { showToast } from '../lib/toast';
+import DeleteProfileDialog from './DeleteProfileDialog';
 
 interface Props {
   profiles: ProfileRow[];
@@ -16,11 +19,20 @@ interface Props {
   onChanged: () => void;
   onLogHomemade: (profileId: string) => void;
   onVoiceSetup: () => void;
+  /** Called after a profile is deleted (App resets the switcher if needed). */
+  onDeleted?: (profileId: string) => void;
+  /** Injected in tests. */
+  services?: { deleteProfile?: typeof deleteProfile };
 }
 
-/** Compact profile cards. Tap a card to edit (delete lives in the edit screen). */
-export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged, onLogHomemade, onVoiceSetup }: Props) {
+/** Compact profile cards. Tap a card to edit; ⋯ has Edit and Delete profile. */
+export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged, onLogHomemade, onVoiceSetup, onDeleted, services }: Props) {
   const [error, setError] = useState('');
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [confirmFor, setConfirmFor] = useState<ProfileRow | null>(null);
+
+  const closeConfirm = () => setConfirmFor(null);
+  useBackLayer({ id: 'delete-profile', kind: 'dialog', active: confirmFor !== null, onClose: closeConfirm });
 
   const seedDemo = async () => {
     try {
@@ -65,7 +77,7 @@ export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged
           <p>Each profile gets its own verdict on every scan.</p>
           <div className="inline-row">
             <button type="button" onClick={onAdd}>
-              Add your first person
+              Add a person
             </button>
             <button type="button" className="secondary" onClick={() => void seedDemo()}>
               Load demo profiles
@@ -83,32 +95,72 @@ export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged
         const count = reactions.filter((r) => r.profileId === p.id).length;
         return (
           <article key={p.id} className="card profile-compact">
-            <button type="button" className="profile-compact-main" onClick={() => onEdit(p)}>
-              <span className="avatar profile-avatar" aria-hidden="true">
-                {p.label.slice(0, 1).toUpperCase()}
-              </span>
-              <span className="profile-compact-text">
-                <span className="profile-compact-name">{p.label}</span>
-                <span className="hint">{AGE_BAND_LABELS[d.ageBand]}</span>
-                <span className="chips profile-chips">
-                  {d.conditions.map((c) => (
-                    <span key={c} className="pill">{CONDITION_LABELS[c]}</span>
-                  ))}
-                  {d.allergies.map((a) => (
-                    <span key={a} className="pill">
-                      {ALLERGY_LABELS[a]}
-                      {d.severeAllergies.includes(a) ? ' (severe)' : ''}
-                    </span>
-                  ))}
-                  {d.diets.map((x) => (
-                    <span key={x} className="pill pill-muted">{DIET_LABELS[x]}</span>
-                  ))}
+            <div className="profile-compact-head">
+              <button type="button" className="profile-compact-main" onClick={() => onEdit(p)}>
+                <span className="avatar profile-avatar" aria-hidden="true">
+                  {p.label.slice(0, 1).toUpperCase()}
                 </span>
-              </span>
-              <svg className="settings-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                <path d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
+                <span className="profile-compact-text">
+                  <span className="profile-compact-name">{p.label}</span>
+                  <span className="hint">{AGE_BAND_LABELS[d.ageBand]}</span>
+                  <span className="chips profile-chips">
+                    {d.conditions.map((c) => (
+                      <span key={c} className="pill">{CONDITION_LABELS[c]}</span>
+                    ))}
+                    {d.allergies.map((a) => (
+                      <span key={a} className="pill">
+                        {ALLERGY_LABELS[a]}
+                        {d.severeAllergies.includes(a) ? ' (severe)' : ''}
+                      </span>
+                    ))}
+                    {d.diets.map((x) => (
+                      <span key={x} className="pill pill-muted">{DIET_LABELS[x]}</span>
+                    ))}
+                  </span>
+                </span>
+              </button>
+              <div className="profile-more-wrap">
+                <button
+                  type="button"
+                  className="voice-btn profile-more-btn"
+                  aria-label={`More options for ${p.label}`}
+                  aria-expanded={menuFor === p.id}
+                  onClick={() => setMenuFor((m) => (m === p.id ? null : p.id))}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <circle cx="5" cy="12" r="1.8" />
+                    <circle cx="12" cy="12" r="1.8" />
+                    <circle cx="19" cy="12" r="1.8" />
+                  </svg>
+                </button>
+                {menuFor === p.id && (
+                  <div className="history-menu profile-more-menu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="history-menu-item"
+                      onClick={() => {
+                        setMenuFor(null);
+                        onEdit(p);
+                      }}
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="history-menu-item history-menu-danger"
+                      onClick={() => {
+                        setMenuFor(null);
+                        setConfirmFor(p);
+                      }}
+                    >
+                      Delete profile
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
             <div className="profile-reaction-row">
               <button type="button" className="profile-reaction-btn" onClick={() => onLogHomemade(p.id)}>
                 <span className="hint">Reactions: {count === 0 ? 'none' : count}</span>
@@ -118,6 +170,21 @@ export default function Profiles({ profiles, reactions, onAdd, onEdit, onChanged
           </article>
         );
       })}
+
+      {confirmFor && (
+        <DeleteProfileDialog
+          profile={confirmFor}
+          onClose={closeConfirm}
+          deleter={services?.deleteProfile}
+          onError={(m) => showToast(m, 'error')}
+          onDeleted={(id, label) => {
+            setConfirmFor(null);
+            showToast(`${label} deleted`);
+            onDeleted?.(id);
+            onChanged();
+          }}
+        />
+      )}
     </section>
   );
 }

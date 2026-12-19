@@ -13,10 +13,29 @@ import { captchaEnabled, getCaptchaToken } from '../lib/captcha';
 import { lastAuthError, lastErrorMentionsCaptcha, recordAuthError } from '../lib/authLog';
 import { signOutFlowFor } from '../lib/accountUi';
 import { isStandalone } from '../lib/install';
-import { useBackLayer, useSwipeDown } from '../lib/useBackLayer';
+import { useBackLayer } from '../lib/useBackLayer';
 import { getPreferredVoiceName, isMuted, listEnglishVoices, setMuted, setPreferredVoiceName, speakSample } from '../lib/speech';
+import { showToast } from '../lib/toast';
 import BackButton from './BackButton';
+import Sheet from './Sheet';
 import { api, ensureUser, supabase } from '../lib/supabase';
+
+/** Injected in tests; the app uses the real Supabase client and helpers. */
+export interface AccountServices {
+  supabase: typeof supabase;
+  ensureUser: typeof ensureUser;
+  api: typeof api;
+  clearHistory: typeof clearHistoryApi;
+  listMenus: typeof listMenus;
+}
+
+const defaultServices: AccountServices = {
+  supabase,
+  ensureUser,
+  api,
+  clearHistory: clearHistoryApi,
+  listMenus,
+};
 
 interface Props {
   user: User | null;
@@ -28,12 +47,12 @@ interface Props {
   onVoiceSetup: () => void;
   onHistoryCleared: () => void;
   onShowInstall: () => void;
-  onShowRouting: () => void;
   onShowComingSoon: () => void;
   onShowMenus: () => void;
   /** Opened from elsewhere (e.g. Welcome "I already have an account"). */
   initialSheet?: 'signin' | 'save' | null;
   onInitialSheetUsed?: () => void;
+  services?: AccountServices;
 }
 
 type View =
@@ -52,6 +71,11 @@ type View =
   | 'clear-history';
 
 const SHEETS = new Set<View>(['save', 'signin', 'signout', 'code', 'buy', 'download', 'clear-history']);
+
+// Safe outside Vite (node tests have no import.meta.env / build defines).
+const ENV = ((import.meta as { env?: Record<string, string | undefined> }).env ?? {}) as Record<string, string | undefined>;
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
+const GIT_SHA = typeof __GIT_SHA__ === 'string' ? __GIT_SHA__ : 'dev';
 
 function loadRazorpay(): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -149,8 +173,8 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
 
 function DiagnosticsScreen({ user }: { user: User | null }) {
   const [anonEnabled, setAnonEnabled] = useState<string>('checking…');
-  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '';
-  const key = (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined) ?? '';
+  const supabaseUrl = ENV.VITE_SUPABASE_URL ?? '';
+  const key = ENV.VITE_SUPABASE_PUBLISHABLE_KEY ?? '';
 
   useEffect(() => {
     if (!supabaseUrl) {
@@ -186,7 +210,7 @@ function DiagnosticsScreen({ user }: { user: User | null }) {
     ['Linked providers', providers],
     ['Turnstile key configured', captchaEnabled() ? 'yes' : 'no'],
     ['Running standalone', isStandalone() ? 'yes' : 'no'],
-    ['App version', `${__APP_VERSION__} (${__GIT_SHA__})`],
+    ['App version', `${APP_VERSION} (${GIT_SHA})`],
     ['Last auth error', lastErr ? `${lastErr.code || '(no code)'} — ${lastErr.message} — ${new Date(lastErr.at).toLocaleString('en-GB')}` : 'none'],
   ];
   return (
@@ -364,12 +388,18 @@ export default function Account({
   onVoiceSetup,
   onHistoryCleared,
   onShowInstall,
-  onShowRouting,
   onShowComingSoon,
   onShowMenus,
   initialSheet,
   onInitialSheetUsed,
+  services,
 }: Props) {
+  const svc = services ?? defaultServices;
+  // Local shadows so the existing body uses the injected services (real ones in the app).
+  const supabase = svc.supabase;
+  const ensureUser = svc.ensureUser;
+  const clearHistoryApi = svc.clearHistory;
+  const listMenus = svc.listMenus;
   const [email, setEmail] = useState('');
   const [signInEmail, setSignInEmail] = useState('');
   const [message, setMessage] = useState('');
@@ -399,30 +429,13 @@ export default function Account({
     setError('');
   }, []);
 
-  // One layer per view so the back arrow / browser Back closes only the open one.
-  const layerProps = (v: Exclude<View, null>) => ({
-    id: `account-${v}`,
-    kind: SHEETS.has(v) ? ('sheet' as const) : ('screen' as const),
-    active: view === v,
-    onClose: closeView,
-  });
-  const closers: Record<Exclude<View, null>, () => void> = {
-    'credit-history': useBackLayer(layerProps('credit-history')),
-    voice: useBackLayer(layerProps('voice')),
-    verdicts: useBackLayer(layerProps('verdicts')),
-    sources: useBackLayer(layerProps('sources')),
-    diagnostics: useBackLayer(layerProps('diagnostics')),
-    save: useBackLayer(layerProps('save')),
-    signin: useBackLayer(layerProps('signin')),
-    signout: useBackLayer(layerProps('signout')),
-    code: useBackLayer(layerProps('code')),
-    buy: useBackLayer(layerProps('buy')),
-    download: useBackLayer(layerProps('download')),
-    'clear-history': useBackLayer(layerProps('clear-history')),
-  };
-  const closeActive = view ? closers[view] : closeView;
+  // ONE layer for all Account sheets and ONE for all sub-screens: changing the
+  // view inside an open sheet only swaps its content — never pushes or pops history.
+  const isSheet = view !== null && SHEETS.has(view);
+  const closeSheet = useBackLayer({ id: 'account-sheet', kind: 'sheet', active: isSheet, onClose: closeView });
+  const closeScreen = useBackLayer({ id: 'account-screen', kind: 'screen', active: view !== null && !isSheet, onClose: closeView });
+  const closeActive = isSheet ? closeSheet : view !== null ? closeScreen : closeView;
   const closeConfirmDelete = useBackLayer({ id: 'delete-account', kind: 'dialog', active: confirmDelete, onClose: closeDelete });
-  const swipe = useSwipeDown(closeActive);
 
   // Resend countdown for the code screen.
   useEffect(() => {
@@ -570,7 +583,7 @@ export default function Account({
       setPendingCode(null);
       setCodeInput('');
       setView(null);
-      setMessage(mode === 'save' ? 'Account saved.' : `Signed in as ${addr}.`);
+      showToast(mode === 'save' ? 'Account saved' : `Signed in as ${maskEmail(addr)}`);
       onAccountSwitched();
     } catch (err) {
       reportAuthError('verify code', err);
@@ -610,6 +623,7 @@ export default function Account({
       await ensureUser();
       setGuestError(null);
       closeView();
+      showToast("Signed out. You're now a guest");
       onAccountSwitched();
     } catch (err) {
       recordAuthError(err);
@@ -697,7 +711,7 @@ export default function Account({
       await clearHistoryApi();
       onHistoryCleared();
       closeView();
-      setMessage('History cleared.');
+      showToast('History cleared');
     } catch {
       setError('Could not clear your history.');
     } finally {
@@ -716,6 +730,7 @@ export default function Account({
       await ensureUser();
       setConfirmDelete(false);
       setDeleteWord('');
+      showToast('Account deleted');
       onAccountSwitched();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -780,7 +795,7 @@ export default function Account({
     (user?.app_metadata as { role?: string } | undefined)?.role === 'admin';
   const signedInWithGoogle = provider === 'google' || Boolean(user?.identities?.some((i) => i.provider === 'google' && user?.app_metadata?.provider === 'google'));
   const signOutFlow = signOutFlowFor(anonymous);
-  const supportEmail = (import.meta.env.VITE_SUPPORT_EMAIL as string | undefined) || 'hello@healthiyo.com';
+  const supportEmail = ENV.VITE_SUPPORT_EMAIL || 'hello@healthiyo.com';
 
   if (guestError) {
     return (
@@ -797,38 +812,6 @@ export default function Account({
               {busy ? 'Trying…' : 'Retry'}
             </button>
           </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (confirmDelete) {
-    return (
-      <div className="sheet">
-        <div className="sheet-head">
-          <BackButton onClick={closeConfirmDelete} />
-          <span className="step-count">Delete account</span>
-        </div>
-        <h2>Delete my account and data</h2>
-        <p>This permanently deletes this account and everything in it:</p>
-        <ul className="plain-list">
-          <li>Family profiles — nicknames, age bands, conditions, allergies and trigger foods</li>
-          <li>Scan history and verdicts</li>
-          <li>Reaction log</li>
-          <li>Credits and credit history</li>
-          <li>Event menus you published</li>
-          <li>Label photos</li>
-        </ul>
-        <p className="hint">Unused credits are lost and not refunded. This cannot be undone.</p>
-        {error && <p className="error" role="alert">{error}</p>}
-        <label className="field-label" htmlFor="delete-confirm">
-          Type DELETE to confirm
-        </label>
-        <div className="inline-row">
-          <input id="delete-confirm" value={deleteWord} autoComplete="off" onChange={(e) => setDeleteWord(e.target.value)} />
-          <button type="button" className="danger-btn" onClick={() => void confirmDeleteAccount()} disabled={deleteWord !== 'DELETE' || busy}>
-            Delete account
-          </button>
         </div>
       </div>
     );
@@ -859,13 +842,11 @@ export default function Account({
     );
   }
 
-  // --- Sheets ------------------------------------------------------------------
+  // --- Sheets (rendered as an overlay; the Account page stays underneath) ------
 
-  if (view && SHEETS.has(view)) {
-    return (
-      <div className="install-backdrop" role="dialog" aria-modal="true" aria-label={view} onClick={closeActive}>
-        <section className="install-sheet settings-sheet" onClick={(e) => e.stopPropagation()} {...swipe}>
-          <div className="install-grabber" aria-hidden="true" />
+  const sheetContent =
+    view && SHEETS.has(view) ? (
+      <>
 
           {view === 'save' && (
             <>
@@ -1039,10 +1020,8 @@ export default function Account({
 
           {message && <p className="hint" role="status">{message}</p>}
           {error && <p className="error" role="alert">{error}</p>}
-        </section>
-      </div>
-    );
-  }
+      </>
+    ) : null;
 
   // --- Home --------------------------------------------------------------------
 
@@ -1174,7 +1153,6 @@ export default function Account({
       {/* f. Help and about */}
       <Group title="Help and about">
         <Row title="How verdicts work" onClick={() => setView('verdicts')} />
-        <Row title="How AI is used" onClick={onShowRouting} />
         <Row title="Coming soon" onClick={onShowComingSoon} />
         <Row title="Contact support" href={`mailto:${supportEmail}`} />
         {showDiagnostics && <Row title="Diagnostics" onClick={() => setView('diagnostics')} />}
@@ -1183,7 +1161,7 @@ export default function Account({
             <span className="settings-row-title">Version</span>
           </span>
           <span className="settings-row-value">
-            {__APP_VERSION__} ({__GIT_SHA__})
+            {APP_VERSION} ({GIT_SHA})
           </span>
         </div>
       </Group>
@@ -1227,6 +1205,38 @@ export default function Account({
         <img src="/brand/lockup-960.png" alt="Healthiyo" width={120} />
         <p>Not medical advice. Built with Claude Code on Fireworks Nexus.</p>
       </footer>
+
+      {sheetContent && (
+        <Sheet onClose={closeActive} label={view ?? 'Account'} className="settings-sheet">
+          {sheetContent}
+        </Sheet>
+      )}
+
+      {confirmDelete && (
+        <Sheet onClose={closeConfirmDelete} label="Delete account" className="settings-sheet">
+          <h2>Delete my account and data</h2>
+          <p>This permanently deletes this account and everything in it:</p>
+          <ul className="plain-list">
+            <li>Family profiles — nicknames, age bands, conditions, allergies and trigger foods</li>
+            <li>Scan history and verdicts</li>
+            <li>Reaction log</li>
+            <li>Credits and credit history</li>
+            <li>Event menus you published</li>
+            <li>Label photos</li>
+          </ul>
+          <p className="hint">Unused credits are lost and not refunded. This cannot be undone.</p>
+          {error && <p className="error" role="alert">{error}</p>}
+          <label className="field-label" htmlFor="delete-confirm">
+            Type DELETE to confirm
+          </label>
+          <div className="inline-row">
+            <input id="delete-confirm" value={deleteWord} autoComplete="off" onChange={(e) => setDeleteWord(e.target.value)} />
+            <button type="button" className="danger-btn" onClick={() => void confirmDeleteAccount()} disabled={deleteWord !== 'DELETE' || busy}>
+              Delete account
+            </button>
+          </div>
+        </Sheet>
+      )}
     </section>
   );
 }

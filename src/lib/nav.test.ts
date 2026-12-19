@@ -133,3 +133,52 @@ test('deep link base is not pushed again when history already has a layer state'
   assert.equal(entries.length, before);
   assert.equal(nav.hasLayer('deep-link'), false);
 });
+
+test('requestClose A then push B before popstate: popstate closes A, B stays open', () => {
+  // A fake env whose back() delivers popstate asynchronously.
+  const entries: unknown[] = [null];
+  let index = 0;
+  const listeners = new Set<() => void>();
+  const box: { run: (() => void) | null } = { run: null };
+  const env: NavEnv = {
+    pushState: (d) => {
+      entries.splice(index + 1);
+      entries.push(d);
+      index += 1;
+    },
+    replaceState: (d) => {
+      entries[index] = d;
+    },
+    back: () => {
+      box.run = () => {
+        if (index > 0) index -= 1;
+        listeners.forEach((l) => l());
+      };
+    },
+    getState: () => entries[index],
+    subscribe: (fn) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+  const nav = createNavStack(env);
+  const order: string[] = [];
+  nav.push({ id: 'A', kind: 'sheet', onClose: () => order.push('A') });
+  nav.requestClose('A'); // back() queued, popstate not delivered yet
+  nav.push({ id: 'B', kind: 'sheet', onClose: () => order.push('B') });
+  box.run?.(); // the late popstate arrives
+  assert.deepEqual(order, ['A']);
+  assert.deepEqual(nav.layers().map((l) => l.id), ['B']);
+  assert.equal(nav.top()?.id, 'B');
+});
+
+test('browser Back still closes only the top layer', () => {
+  const { env } = fakeEnv();
+  const nav = createNavStack(env);
+  const order: string[] = [];
+  nav.push({ id: 'A', kind: 'screen', onClose: () => order.push('A') });
+  nav.push({ id: 'B', kind: 'sheet', onClose: () => order.push('B') });
+  env.back();
+  assert.deepEqual(order, ['B']);
+  assert.deepEqual(nav.layers().map((l) => l.id), ['A']);
+});

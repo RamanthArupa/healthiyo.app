@@ -44,6 +44,9 @@ export function createNavStack(env: NavEnv): NavStack {
   const stack: LayerEntry[] = [];
   let discardEntry: LayerEntry | null = null;
   let skipGuardFor: string | null = null;
+  // Set by requestClose(id) right before history.back(): the next popstate must
+  // close THIS layer, even if another layer was pushed in the meantime.
+  let closingId: string | null = null;
   const watchers = new Set<() => void>();
   const notify = () => watchers.forEach((w) => w());
 
@@ -56,7 +59,9 @@ export function createNavStack(env: NavEnv): NavStack {
   };
 
   const handlePop = (): string | null => {
-    const entry = stack[stack.length - 1];
+    const pending = closingId;
+    closingId = null;
+    const entry = pending ? stack.find((e) => e.id === pending) ?? null : stack[stack.length - 1] ?? null;
     if (!entry) return null;
     if (skipGuardFor === entry.id) {
       skipGuardFor = null;
@@ -86,8 +91,12 @@ export function createNavStack(env: NavEnv): NavStack {
     requestClose(id) {
       const idx = stack.findIndex((e) => e.id === id);
       if (idx < 0) return;
-      if (idx === stack.length - 1) env.back();
-      else closeEntry(stack[idx]);
+      if (idx === stack.length - 1) {
+        closingId = id;
+        env.back();
+      } else {
+        closeEntry(stack[idx]);
+      }
     },
     handlePop,
     top: () => stack[stack.length - 1] ?? null,

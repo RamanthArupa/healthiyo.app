@@ -23,13 +23,15 @@ import {
   type ProfileData,
 } from '../../shared/profile';
 import { api } from '../lib/supabase';
-import { addDemoProfiles, createProfile, deleteProfile, updateProfile, type ProfileRow } from '../lib/profiles';
+import { addDemoProfiles, createProfile, updateProfile, type ProfileRow } from '../lib/profiles';
+import DeleteProfileDialog from './DeleteProfileDialog';
 
 interface Props {
   initial?: ProfileRow | null;
   onSaved: () => void;
   onSavedAnother: () => void;
   onCancel: () => void;
+  onDeleted?: (profileId: string) => void;
 }
 
 const TOTAL_STEPS = 5; // Who, Conditions, Allergies and diet, Follow-ups, Review
@@ -70,7 +72,7 @@ function optionLabel(q: FollowUpQuestion, opt: string): string {
   return GOAL_LABELS[opt as keyof typeof GOAL_LABELS] ?? opt;
 }
 
-export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel }: Props) {
+export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel, onDeleted }: Props) {
   const [label, setLabel] = useState(initial?.label ?? '');
   const [data, setData] = useState<ProfileData>(initial?.data ?? emptyProfileData('adult'));
   const [step, setStep] = useState(0);
@@ -82,19 +84,7 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel 
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
-
-  const removeProfile = async () => {
-    if (!initial) return;
-    setSaving(true);
-    try {
-      await deleteProfile(initial.id);
-      onSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  };
+  useBackLayer({ id: 'delete-profile-edit', kind: 'dialog', active: confirmDel, onClose: () => setConfirmDel(false) });
   const initialDataRef = useRef(initial?.data ?? emptyProfileData('adult'));
   const requestClose = useBackLayer({
     id: 'onboarding',
@@ -557,30 +547,35 @@ export default function Onboarding({ initial, onSaved, onSavedAnother, onCancel 
               )}
             </div>
             <p className="hint">What Healthiyo sends to the AI: the age group and the options above. Never the nickname.</p>
-            {initial && (
-              <div className="profile-delete-row">
-                {confirmDel ? (
-                  <>
-                    <span className="hint">Delete {initial.label}? Their scans and reactions are removed too.</span>
-                    <button type="button" className="danger-btn" onClick={() => void removeProfile()} disabled={saving}>
-                      Delete
-                    </button>
-                    <button type="button" className="secondary" onClick={() => setConfirmDel(false)}>
-                      Keep
-                    </button>
-                  </>
-                ) : (
-                  <button type="button" className="link-btn danger" onClick={() => setConfirmDel(true)}>
-                    Delete profile
-                  </button>
-                )}
-              </div>
-            )}
           </>
         )}
 
         {error && <p className="error" role="alert">{error}</p>}
+
+        {initial && (
+          <div className="profile-delete-row">
+            <button type="button" className="danger-outline-btn" onClick={() => setConfirmDel(true)}>
+              Delete profile
+            </button>
+          </div>
+        )}
       </main>
+
+      {confirmDel && initial && (
+        <DeleteProfileDialog
+          profile={initial}
+          onClose={() => setConfirmDel(false)}
+          onError={(m) => {
+            setConfirmDel(false);
+            setError(m);
+          }}
+          onDeleted={(id) => {
+            setConfirmDel(false);
+            onDeleted?.(id);
+            onSaved();
+          }}
+        />
+      )}
 
       <div className="onb-foot">
         {step === reviewStep ? (

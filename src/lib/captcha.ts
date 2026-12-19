@@ -1,7 +1,8 @@
 // Cloudflare Turnstile (invisible) for Supabase CAPTCHA. Only loaded when
 // VITE_TURNSTILE_SITE_KEY is set; otherwise nothing is fetched.
 
-const SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
+const env = ((import.meta as { env?: Record<string, string | undefined> }).env ?? {}) as Record<string, string | undefined>;
+const SITE_KEY = env.VITE_TURNSTILE_SITE_KEY;
 
 interface TurnstileApi {
   render(el: HTMLElement, opts: Record<string, unknown>): string;

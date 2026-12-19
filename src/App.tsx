@@ -9,7 +9,6 @@ import Profiles from './components/Profiles';
 import Scan from './components/Scan';
 import History from './components/History';
 import ReactionForm from './components/ReactionForm';
-import RoutingPanel from './components/RoutingPanel';
 import Account from './components/Account';
 import ComingSoon from './components/ComingSoon';
 import EventMenus from './components/EventMenus';
@@ -20,6 +19,7 @@ import VoiceSetup from './components/voice/VoiceSetup';
 import { nav } from './lib/nav';
 import { TABS, goBuyCreditsTarget, initialTabFor, tabShouldRender, type Tab } from './lib/tabs';
 import { recordAuthError } from './lib/authLog';
+import { showToast } from './lib/toast';
 import { useBackLayer } from './lib/useBackLayer';
 import { hideDemoForSession } from './lib/demo';
 import Welcome, { hasSeenWelcome } from './components/Welcome';
@@ -56,7 +56,6 @@ export default function App() {
   const [showVoice, setShowVoice] = useState(false);
   const [onboardKey, setOnboardKey] = useState(0);
   const [reactionDraft, setReactionDraft] = useState<ReactionDraft | null>(null);
-  const [showRouting, setShowRouting] = useState(false);
   const [showComingSoon, setShowComingSoon] = useState(false);
   const [showMenus, setShowMenus] = useState(false);
   const [showWelcome, setShowWelcome] = useState(() => !hasSeenWelcome() && !MENU_SLUG && !SHARED_BARCODE && !LEGAL_PAGE);
@@ -66,7 +65,6 @@ export default function App() {
   const [updateReady, setUpdateReady] = useState(false);
   const [wipeKey, setWipeKey] = useState(0);
   const [authCallback, setAuthCallback] = useState(AUTH_CALLBACK);
-  const [toast, setToast] = useState('');
   const [accountPrompt, setAccountPrompt] = useState<'signin' | 'save' | null>(null);
   const [scrolled, setScrolled] = useState(false);
   // Tabs stay mounted once visited so switching never shows a blank page.
@@ -154,13 +152,6 @@ export default function App() {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
-
-  // Toast auto-hides.
-  useEffect(() => {
-    if (!toast) return;
-    const t = window.setTimeout(() => setToast(''), 4000);
-    return () => window.clearTimeout(t);
-  }, [toast]);
 
   // Offline banner.
   useEffect(() => {
@@ -269,7 +260,7 @@ export default function App() {
         onDone={({ email, error }) => {
           window.history.replaceState({ healthiyoLayer: 'scan-home' }, '', '/');
           setAuthCallback(false);
-          setToast(error ? error : email ? `Signed in as ${email}` : 'Signed in');
+          showToast(error ?? (email ? `Signed in as ${email}` : 'Signed in'), error ? 'error' : 'status');
           switchTab('account');
           void loadCredits();
           void loadProfiles();
@@ -340,6 +331,9 @@ export default function App() {
         key={editing === 'new' ? onboardKey : `edit-${editing.id}`}
         initial={editing === 'new' ? null : editing}
         onCancel={() => setEditing(null)}
+        onDeleted={(id) => {
+          if (selectedId === id) setSelectedId('everyone');
+        }}
         onSaved={() => {
           setEditing(null);
           void loadProfiles();
@@ -351,10 +345,6 @@ export default function App() {
         }}
       />
     );
-  }
-
-  if (showRouting) {
-    return <RoutingPanel onClose={() => setShowRouting(false)} />;
   }
 
   if (showComingSoon) {
@@ -511,6 +501,9 @@ export default function App() {
               onChanged={refreshAll}
               onLogHomemade={(profileId) => setReactionDraft({ profileId, foodName: '', source: 'homemade' })}
               onVoiceSetup={() => setShowVoice(true)}
+              onDeleted={(id) => {
+                if (selectedId === id) setSelectedId('everyone');
+              }}
             />
           </div>
         )}
@@ -557,7 +550,6 @@ export default function App() {
                 refreshAll();
               }}
               onShowInstall={() => setShowInstall(true)}
-              onShowRouting={() => setShowRouting(true)}
               onShowComingSoon={() => setShowComingSoon(true)}
               onShowMenus={() => setShowMenus(true)}
               initialSheet={accountPrompt}
@@ -574,12 +566,6 @@ export default function App() {
       </main>
 
       <InstallPrompt open={showInstall} onClose={() => setShowInstall(false)} />
-
-      {toast && (
-        <div className="update-toast" role="status">
-          {toast}
-        </div>
-      )}
 
       {updateReady && (
         <div className="update-toast update-toast-top" role="status">
