@@ -316,7 +316,10 @@ export default function PublicMenu({ slug, profiles }: Props) {
                   </span>
                 </div>
                 <div className={`verdict-box status-border-${shown.status}`}>
-                  <p className="verdict-for">{who}</p>
+                  <p className="verdict-for">
+                    {who}{' '}
+                    <span className="pill pill-muted source-tag">From event menu</span>
+                  </p>
                   <p className="verdict-reason">{shown.reason}</p>
                 </div>
                 <div className="chips" role="group" aria-label={`Verdict per person for ${item.dish.name}`}>

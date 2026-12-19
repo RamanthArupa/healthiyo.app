@@ -39,6 +39,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [credits, setCredits] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>('profiles');
+  const [menuSlug, setMenuSlug] = useState<string | null>(MENU_SLUG);
   const [pendingScan, setPendingScan] = useState<string | null>(SCAN_PARAM);
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [reactions, setReactions] = useState<ReactionRecord[]>([]);
@@ -168,7 +169,7 @@ export default function App() {
     return <Welcome onGetStarted={afterWelcome} />;
   }
 
-  if (MENU_SLUG) {
+  if (menuSlug) {
     return (
       <div className="app">
         <main className="content">
@@ -178,7 +179,7 @@ export default function App() {
               <Sparkle size={72} label={status} />
             </div>
           )}
-          <PublicMenu slug={MENU_SLUG} profiles={profiles} />
+          <PublicMenu slug={menuSlug} profiles={profiles} />
         </main>
       </div>
     );
@@ -311,6 +312,10 @@ export default function App() {
             onBuyCredits={goBuyCredits}
             initialCode={pendingScan}
             onInitialDone={() => setPendingScan(null)}
+            onOpenMenu={(slug) => {
+              window.history.pushState(null, '', `/m/${slug}`);
+              setMenuSlug(slug);
+            }}
           />
         )}
         {ready && tab === 'history' && (

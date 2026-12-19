@@ -2480,3 +2480,90 @@ textarea {
   margin: 18px 0 8px;
   font-size: 1.05rem;
 }
+
+/* --- Scan entry sheet, fallback card, source tags ------------------------ */
+
+.entry-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.entry-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--ink);
+  border: 1.5px solid var(--line);
+  text-align: left;
+  font-weight: 500;
+}
+
+.entry-row svg {
+  flex: none;
+  color: var(--blue);
+}
+
+.entry-row strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.entry-row .hint {
+  display: block;
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+
+.vf-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(14, 27, 46, 0.55);
+  z-index: 3;
+}
+
+.fallback-card {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 16px;
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+
+.fallback-title {
+  margin: 0;
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.fallback-card .hint {
+  margin: 0;
+}
+
+.fallback-card .inline-row {
+  margin: 0;
+}
+
+.scan-label-link {
+  margin: 16px 0 0;
+  text-align: center;
+}
+
+.source-tag {
+  font-size: 0.72rem;
+  vertical-align: middle;
+}

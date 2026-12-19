@@ -6,6 +6,12 @@ import { shrinkImage } from '../lib/image';
 import { readBarcodeFromImage } from '../lib/barcode';
 import Sparkle from './Sparkle';
 import PhotoPickerSheet from './PhotoPickerSheet';
+import VoiceBar from './VoiceBar';
+import ShareSheet from './ShareSheet';
+import SwapsCard from './SwapsCard';
+import SwapCompare from './SwapCompare';
+import type { ShareInput } from '../../shared/share';
+import type { SwapItem } from '../lib/swaps';
 
 type Phase = 'idle' | 'reading' | 'checking' | 'verdicts';
 
@@ -17,6 +23,8 @@ interface Props {
   onSelect: (id: string) => void;
   onCredits: (balance: number) => void;
   onBuyCredits: () => void;
+  /** Barcode from the scan that sent us here: prefilled so the same-product-this-hour rule uses it. */
+  initialBarcode?: string | null;
   onClose: () => void;
 }
 
@@ -25,7 +33,7 @@ type SlotKind = 'nutrition' | 'ingredients' | 'barcode';
 const SLOTS: { kind: SlotKind; label: string }[] = [
   { kind: 'nutrition', label: 'Nutrition panel' },
   { kind: 'ingredients', label: 'Ingredients' },
-  { kind: 'barcode', label: 'Barcode number (optional)' },
+  { kind: 'barcode', label: 'Barcode' },
 ];
 
 function formatValue(v: unknown): string {
@@ -38,14 +46,17 @@ function formatCost(c: number | null): string {
   return c === null ? '—' : `$${c.toFixed(5)}`;
 }
 
-export default function LabelScan({ profiles, selectedId, onSelect, onCredits, onBuyCredits, onClose }: Props) {
+export default function LabelScan({ profiles, selectedId, onSelect, onCredits, onBuyCredits, initialBarcode, onClose }: Props) {
   const [photos, setPhotos] = useState<Partial<Record<SlotKind, string>>>({});
-  const [barcode, setBarcode] = useState('');
+  const [barcode, setBarcode] = useState(initialBarcode ?? '');
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState('');
   const [result, setResult] = useState<LabelApiResponse | null>(null);
   const [pickerFor, setPickerFor] = useState<SlotKind | null>(null);
+  const [bestSwap, setBestSwap] = useState<SwapItem | null>(null);
+  const [compare, setCompare] = useState<SwapItem | null>(null);
+  const [showShare, setShowShare] = useState(false);
 
   const onPhoto = async (kind: SlotKind, file: File | undefined) => {
     if (!file) return;
@@ -106,6 +117,36 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
           anyAdult: profiles.some((p) => p.data.ageBand === 'adult'),
           shownIsAdult: profiles.find((p) => p.id === selectedId)?.data.ageBand === 'adult',
         })
+      : null;
+
+  const barcodeDigits = barcode.replace(/\D/g, '');
+  const validBarcode = /^\d{8,14}$/.test(barcodeDigits) ? barcodeDigits : null;
+
+  if (compare && unlocked && view && validBarcode) {
+    return (
+      <SwapCompare
+        originalBarcode={validBarcode}
+        originalName={unlocked.food.name}
+        originalStatuses={view.cards.map((c) => ({ label: c.label, status: c.verdict.status }))}
+        originalNutrients={unlocked.food.nutrients}
+        swap={compare}
+        onBack={() => setCompare(null)}
+      />
+    );
+  }
+
+  const shareInput: ShareInput | null =
+    unlocked && view && validBarcode
+      ? {
+          productName: unlocked.food.name,
+          brand: typeof unlocked.kept.brand === 'string' ? unlocked.kept.brand : null,
+          barcode: validBarcode,
+          statuses: view.cards.map((c) => ({ label: c.label, status: c.verdict.status })),
+          reasonCode: 'code' in view.strictest ? ((view.strictest as { code?: string }).code ?? null) : null,
+          reasonText: view.strictest.reason,
+          swap: bestSwap ? { name: bestSwap.name, statuses: bestSwap.verdicts } : null,
+          origin: window.location.origin,
+        }
       : null;
 
   return (
@@ -235,7 +276,24 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
 
           {view && activeCard && (
             <div className="card result-card">
-              <h2 className={`headline status-${view.strictest.status}`}>{view.headline}</h2>
+              <div className="section-head">
+                <h2 className={`headline status-${view.strictest.status}`} role="status" aria-live="polite">
+                  <span className="status-icon">{view.headline}</span>
+                </h2>
+                {shareInput && (
+                  <button type="button" className="voice-btn" aria-label="Share this result" onClick={() => setShowShare(true)}>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="18" cy="5" r="3" />
+                      <circle cx="6" cy="12" r="3" />
+                      <circle cx="18" cy="19" r="3" />
+                      <path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+              <p className="hint product-line">
+                <span className="pill pill-muted source-tag">From label photo</span>
+              </p>
               <div className="chips" role="group" aria-label="Verdict per person">
                 {view.cards.map((c) => (
                   <button
@@ -277,6 +335,13 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
                 </ul>
               )}
               {calorieLine && <p className="hint">{calorieLine}</p>}
+              {shareInput && (
+                <div className="inline-row">
+                  <button type="button" className="secondary" onClick={() => setShowShare(true)}>
+                    Share on WhatsApp
+                  </button>
+                </div>
+              )}
               <p className="hint credits-line">
                 {unlocked.gate.reason === 'already_paid'
                   ? 'Free — same product scanned again this hour'
@@ -350,6 +415,23 @@ export default function LabelScan({ profiles, selectedId, onSelect, onCredits, o
               Done
             </button>
           </div>
+
+          {view && (
+            <>
+              {unlocked.food && (
+                <SwapsCard
+                  barcode={validBarcode ?? ''}
+                  productName={unlocked.food.name}
+                  strictestStatus={view.strictest.status}
+                  onPick={setCompare}
+                  onBestSwap={setBestSwap}
+                />
+              )}
+              <VoiceBar key={unlocked.scanId} text={`${view.headline}. ${view.strictest.reason}`} />
+              <div className="voice-spacer" aria-hidden="true" />
+            </>
+          )}
+          {shareInput && <ShareSheet open={showShare} onClose={() => setShowShare(false)} input={shareInput} />}
         </>
       )}
     </div>

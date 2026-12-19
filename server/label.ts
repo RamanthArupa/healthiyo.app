@@ -14,7 +14,7 @@ import { lookupProduct } from './product';
 import { recordModelCall, usageNumbers, type ModelCallKind } from './modelCalls';
 import { evaluateFood } from '../shared/foodVerdict';
 import { buildHousehold } from '../shared/household';
-import { scanRef, labelNameKey } from '../shared/credits';
+import { scanRef, labelScanRef } from '../shared/credits';
 import { creditsBalanceFor, gateFor, loadProfiles, refAlreadyPaid, saveScans } from './scan';
 
 const baseURL = process.env.LLM_BASE_URL;
@@ -256,7 +256,7 @@ export const labelRead: RequestHandler = async (req, res) => {
         return evaluateFood(label.food, profiles.find((x) => x.id === p.id)!.data);
       });
       const anyRed = household?.cards.some((c) => c.verdict.status === 'red') ?? false;
-      gate = await gateFor(ownerId, scanRef(barcode ?? labelNameKey(label.food.name)), anyRed);
+      gate = await gateFor(ownerId, labelScanRef(barcode, label.food.name), anyRed);
       if (gate.unlocked && household) {
         await saveScans(
           ownerId,

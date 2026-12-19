@@ -40,6 +40,11 @@ export function labelNameKey(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 80);
 }
 
+/** Ledger ref for a label read: the barcode when we have one (same product this hour), else the normalised name. */
+export function labelScanRef(barcode: string | null | undefined, name: string, date: Date = new Date()): string {
+  return scanRef(barcode && barcode.trim() ? barcode : labelNameKey(name), date);
+}
+
 export interface ScanGateResult {
   status: 'already_paid' | 'paid' | 'insufficient';
   balance: number;

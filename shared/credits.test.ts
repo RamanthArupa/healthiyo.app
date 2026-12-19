@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PACKS, SIGNUP_CREDITS, MONTHLY_CREDITS, decideScanGate, labelNameKey, packById, scanRef } from './credits';
+import { PACKS, SIGNUP_CREDITS, MONTHLY_CREDITS, decideScanGate, labelNameKey, labelScanRef, packById, scanRef } from './credits';
 import { RateLimiter } from './rateLimit';
 
 test('free credits and packs match the brief', () => {
@@ -36,6 +36,15 @@ test('label name key keeps letters and digits only, lowercased', () => {
 test('a slightly different model reading of the same name gives the same key', () => {
   assert.equal(labelNameKey('Coca-Cola Original'), labelNameKey('coca cola  original.'));
   assert.equal(labelNameKey('Gout Bacon · Tuc'), labelNameKey('gout bacon tuc'));
+});
+
+test('label ref uses the barcode when passed, else the normalised name', () => {
+  const date = new Date('2026-12-19T10:30:00Z');
+  // Barcode passed: same ref as a barcode scan of that product this hour.
+  assert.equal(labelScanRef('5410041143508', 'Oat Drink - Original', date), scanRef('5410041143508', date));
+  // No barcode: the letters-and-digits name key.
+  assert.equal(labelScanRef(null, 'Oat Drink - Original!', date), scanRef('oatdrinkoriginal', date));
+  assert.equal(labelScanRef('', 'Oat Drink - Original!', date), scanRef('oatdrinkoriginal', date));
 });
 
 test('gate: already paid and paid unlock the full result', () => {

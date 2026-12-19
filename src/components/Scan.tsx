@@ -8,14 +8,17 @@ import type { ProductSource } from '../../shared/product';
 import type { ProfileRow } from '../lib/profiles';
 import type { ReactionDraft } from '../lib/reactions';
 import { api } from '../lib/supabase';
-import { readBarcodeFromImage } from '../lib/barcode';
+import { readRawCodeFromImage } from '../lib/barcode';
 import { nextCamera, pickCamera, type CameraInfo } from '../lib/camera';
 import { shrinkImage } from '../lib/image';
 import PhotoPickerSheet from './PhotoPickerSheet';
 import DemoMenuCard from './DemoMenuCard';
-import { type SwapItem, type SwapList } from '../lib/swaps';
+import { type SwapItem } from '../lib/swaps';
 import type { ShareInput } from '../../shared/share';
 import ShareSheet from './ShareSheet';
+import SwapsCard from './SwapsCard';
+import { isBarcodeText, looksLikeUrl, menuSlugFromQr } from '../lib/qr';
+import { fallbackAfterPhoto, fallbackAfterVerdict } from '../lib/scanFlow';
 import LabelScan from './LabelScan';
 import StatusIcon from './StatusIcon';
 import Sparkle from './Sparkle';
@@ -37,6 +40,8 @@ interface Props {
   /** Barcode from a shared /p link (?scan=): scanned once on mount. */
   initialCode?: string | null;
   onInitialDone?: () => void;
+  /** Opens an event menu inside the app when a menu QR is scanned. */
+  onOpenMenu?: (slug: string) => void;
 }
 
 interface ScanProduct {
@@ -71,20 +76,36 @@ const GATE_LINE: Record<string, string> = {
   free_red: 'Free — red results are never hidden',
 };
 
-export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits, initialCode, onInitialDone }: Props) {
+interface FallbackState {
+  detail: string;
+  barcode: string | null;
+  retry: () => void;
+}
+
+const NO_FIND_SECONDS = 12;
+
+export default function Scan({ profiles, reactions, selectedId, onSelect, onFlagReaction, onCredits, onBuyCredits, initialCode, onInitialDone, onOpenMenu }: Props) {
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<ScanResult | null>(null);
-  const [notFound, setNotFound] = useState(false);
   const [lastCode, setLastCode] = useState('');
   const [resultSeq, setResultSeq] = useState(0);
-  const [swaps, setSwaps] = useState<SwapList | null>(null);
-  const [swapsLoading, setSwapsLoading] = useState(false);
+  const [bestSwap, setBestSwap] = useState<SwapItem | null>(null);
   const [compare, setCompare] = useState<SwapItem | null>(null);
   const [showShare, setShowShare] = useState(false);
   const [cameraOn, setCameraOn] = useState(false);
   const [labelMode, setLabelMode] = useState(false);
+  const [labelBarcode, setLabelBarcode] = useState<string | null>(null);
+  const [entryOpen, setEntryOpen] = useState(false);
+  const [fallback, setFallback] = useState<FallbackState | null>(null);
+  const noFindTimerRef = useRef<number | null>(null);
+
+  const openLabel = (barcode: string | null = null) => {
+    setLabelBarcode(barcode);
+    setFallback(null);
+    setLabelMode(true);
+  };
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -107,6 +128,10 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    if (noFindTimerRef.current !== null) {
+      window.clearTimeout(noFindTimerRef.current);
+      noFindTimerRef.current = null;
+    }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     cameraRef.current.track = null;
@@ -114,6 +139,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     setFrameReady(false);
     setTorchOn(false);
     setTorchSupported(false);
+    setFallback(null);
   }, []);
 
   useEffect(() => stopCamera, [stopCamera]);
@@ -138,7 +164,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       busyRef.current = true;
       setBusy(true);
       setError('');
-      setNotFound(false);
+      setFallback(null);
       setLastCode(code);
       try {
         const res = await api('/api/scan', {
@@ -147,7 +173,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         });
         if (res.status === 404) {
           setResult(null);
-          setNotFound(true);
+          setFallback({ detail: "We don't know this product yet", barcode: code, retry: () => void lookup(code) });
           return;
         }
         if (!res.ok) {
@@ -157,12 +183,20 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         const body = (await res.json()) as ScanResult;
         setResult(body);
         setResultSeq((n) => n + 1);
-        setSwaps(null);
+        setBestSwap(null);
         setCompare(null);
         setTyped('');
         onCredits(body.gate.balance);
         if (body.gate.unlocked && body.household) {
           window.dispatchEvent(new CustomEvent('healthiyo:verdict'));
+          const statuses = body.household.cards.map((c) => c.verdict.status);
+          if (fallbackAfterVerdict(statuses)) {
+            setFallback({
+              detail: 'This product has no ingredient list we can trust',
+              barcode: code,
+              retry: () => void lookup(code),
+            });
+          }
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
@@ -171,6 +205,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         setBusy(false);
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [onCredits],
   );
 
@@ -184,32 +219,36 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     }
   }, [initialCode, lookup, onInitialDone]);
 
-  // "Better for everyone": load swaps automatically under red or amber food results.
-  useEffect(() => {
-    if (!result || !result.gate.unlocked || !result.household || result.product.kind !== 'food') return;
-    const st = result.household.strictest.status;
-    if (st !== 'red' && st !== 'amber') return;
-    let cancelled = false;
-    setSwaps(null);
-    setSwapsLoading(true);
-    api(`/api/swaps/${result.product.barcode}`)
-      .then(async (res) => {
-        if (!res.ok) throw new Error('swaps');
-        return (await res.json()) as SwapList;
-      })
-      .then((body) => {
-        if (!cancelled) setSwaps(body);
-      })
-      .catch(() => {
-        if (!cancelled) setSwaps({ candidates: [] });
-      })
-      .finally(() => {
-        if (!cancelled) setSwapsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [result, resultSeq]);
+  /**
+   * Handles a decoded barcode or QR payload. Returns true when it was acted on
+   * (a barcode lookup or a menu opened). A QR that is not this app's /m/<slug>
+   * URL is refused and never opened or fetched.
+   */
+  const handleDecodedText = useCallback(
+    (raw: string): boolean => {
+      const text = raw.trim();
+      if (!text) return false;
+      if (isBarcodeText(text)) {
+        navigator.vibrate?.(50);
+        stopCamera();
+        void lookup(text);
+        return true;
+      }
+      const slug = menuSlugFromQr(text, window.location.origin);
+      if (slug) {
+        navigator.vibrate?.(50);
+        stopCamera();
+        onOpenMenu?.(slug);
+        return true;
+      }
+      if (looksLikeUrl(text)) {
+        setError("This QR code isn't a Healthiyo menu");
+        return true; // refuse: never open or fetch it
+      }
+      return false;
+    },
+    [lookup, onOpenMenu, stopCamera],
+  );
 
   // Attach the stream once the <video> actually exists (it only renders when cameraOn is true).
   useEffect(() => {
@@ -222,11 +261,24 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     video.playsInline = true;
     video.autoplay = true;
 
+    // Live camera with nothing found for 12 s: offer the label fallback over the viewfinder (camera keeps running).
+    const armNoFind = () => {
+      if (noFindTimerRef.current !== null) window.clearTimeout(noFindTimerRef.current);
+      noFindTimerRef.current = window.setTimeout(() => {
+        setFallback({
+          detail: "We couldn't find a barcode or menu QR code",
+          barcode: null,
+          retry: armNoFind,
+        });
+      }, NO_FIND_SECONDS * 1000);
+    };
+
     const startLoop = () => {
       if (video.videoWidth <= 0) return;
       setFrameReady(true);
       if (timerRef.current !== null) window.clearInterval(timerRef.current);
       timerRef.current = window.setInterval(() => void captureRef.current(), 250);
+      armNoFind();
     };
     const onMeta = () => startLoop();
     if (video.readyState >= 1 && video.videoWidth > 0) startLoop();
@@ -234,6 +286,10 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     void video.play().catch(() => {});
     return () => {
       video.removeEventListener('loadedmetadata', onMeta);
+      if (noFindTimerRef.current !== null) {
+        window.clearTimeout(noFindTimerRef.current);
+        noFindTimerRef.current = null;
+      }
     };
   }, [cameraOn, streamSeq]);
 
@@ -251,33 +307,29 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
       if (!ctx) return;
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-      let code: string | null = null;
+      let raw: string | null = null;
       if (detectorRef.current === undefined) {
         const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect(s: CanvasImageSource): Promise<{ rawValue?: string }[]> } }).BarcodeDetector;
         try {
-          detectorRef.current = BD ? new BD({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] }) : null;
+          detectorRef.current = BD ? new BD({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'qr_code'] }) : null;
         } catch {
           detectorRef.current = null;
         }
       }
       if (detectorRef.current) {
         const results = await detectorRef.current.detect(canvas).catch(() => []);
-        code = results[0]?.rawValue?.replace(/\D/g, '') || null;
+        raw = results[0]?.rawValue ?? null;
       } else {
-        code = await readBarcodeFromImage(ctx.getImageData(0, 0, canvas.width, canvas.height));
+        raw = await readRawCodeFromImage(ctx.getImageData(0, 0, canvas.width, canvas.height));
       }
 
-      if (code && /^\d{8,14}$/.test(code)) {
-        navigator.vibrate?.(50);
-        stopCamera();
-        void lookup(code);
-      }
+      if (raw) handleDecodedText(raw);
     } catch {
       // keep scanning
     } finally {
       decodeBusyRef.current = false;
     }
-  }, [lookup, stopCamera]);
+  }, [handleDecodedText]);
   captureRef.current = captureFrame;
 
   const listCameras = useCallback(async (): Promise<CameraInfo[]> => {
@@ -377,17 +429,21 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
   const onPickedPhoto = async (file: File) => {
     unlockSpeech();
     setError('');
+    setFallback(null);
     setBusy(true);
     try {
       // Re-encode through a canvas (also turns HEIC into JPEG) before decoding.
       const dataUrl = await shrinkImage(file);
       const blob = await (await fetch(dataUrl)).blob();
-      const code = await readBarcodeFromImage(blob);
-      if (!code) {
-        setError('No barcode found in that photo. Try again closer and brighter.');
+      const raw = await readRawCodeFromImage(blob);
+      if (fallbackAfterPhoto(raw)) {
+        setFallback({ detail: 'No barcode found in this photo', barcode: null, retry: () => setPhotoPicker(true) });
         return;
       }
-      await lookup(code);
+      const handled = handleDecodedText(raw as string);
+      if (!handled) {
+        setFallback({ detail: 'No barcode found in this photo', barcode: null, retry: () => setPhotoPicker(true) });
+      }
     } catch {
       setError('Could not read that photo.');
     } finally {
@@ -403,6 +459,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
         onSelect={onSelect}
         onCredits={onCredits}
         onBuyCredits={onBuyCredits}
+        initialBarcode={labelBarcode}
         onClose={() => setLabelMode(false)}
       />
     );
@@ -453,7 +510,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           statuses: household.cards.map((c) => ({ label: c.label, status: c.verdict.status })),
           reasonCode: 'code' in household.strictest ? ((household.strictest as { code?: string }).code ?? null) : null,
           reasonText: household.strictest.reason,
-          swap: swaps?.candidates[0] ? { name: swaps.candidates[0].name, statuses: swaps.candidates[0].verdicts } : null,
+          swap: bestSwap ? { name: bestSwap.name, statuses: bestSwap.verdicts } : null,
           origin: window.location.origin,
         }
       : null;
@@ -462,7 +519,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
     <section>
       <div className="scan-head">
         <h1 className="scan-title">Scan</h1>
-        <p className="scan-sub">Check food or skincare for your whole family</p>
+        <p className="scan-sub">Barcode or event menu QR</p>
       </div>
 
       {cameraOn ? (
@@ -506,6 +563,27 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               <Sparkle size={72} label="Starting camera..." />
             </div>
           )}
+          {fallback && (
+            <div className="vf-fallback">
+              <div className="fallback-card">
+                <p className="fallback-title">Can't check this one from the barcode</p>
+                <p className="hint">{fallback.detail}</p>
+                <button type="button" className="scan-primary" onClick={() => openLabel(fallback.barcode)}>
+                  Read the label instead
+                </button>
+                <button
+                  type="button"
+                  className="scan-secondary"
+                  onClick={() => {
+                    setFallback(null);
+                    fallback.retry();
+                  }}
+                >
+                  Try again
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="scan-actions">
@@ -514,7 +592,7 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
             className="scan-primary"
             onClick={() => {
               unlockSpeech();
-              void startCamera();
+              setEntryOpen(true);
             }}
             disabled={busy}
           >
@@ -522,42 +600,8 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
               <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
               <circle cx="12" cy="13" r="3.5" />
             </svg>
-            Scan barcode
+            Scan
           </button>
-
-          <div className="scan-row2">
-            <button
-              type="button"
-              className="scan-secondary"
-              onClick={() => {
-                unlockSpeech();
-                setPhotoPicker(true);
-              }}
-              disabled={busy}
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="5" width="18" height="14" rx="2" />
-                <path d="M3 16l5-5 4 4 3-3 6 6" />
-              </svg>
-              Barcode photo
-            </button>
-            <button
-              type="button"
-              className="scan-secondary"
-              onClick={() => {
-                unlockSpeech();
-                setLabelMode(true);
-              }}
-              disabled={busy}
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M4 5h16v14H4z" />
-                <path d="M8 9h8M8 13h5" />
-              </svg>
-              Read the label
-            </button>
-          </div>
-          <p className="hint scan-helper">Already took a picture of the barcode? Use it here.</p>
 
           <div className="scan-divider" role="separator">
             <span>or type the number</span>
@@ -594,11 +638,19 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
 
       {!result && !cameraOn && !busy && <DemoMenuCard />}
 
+      {!result && !cameraOn && (
+        <p className="scan-label-link">
+          <button type="button" className="link-btn" onClick={() => openLabel(null)}>
+            No barcode? Read the label
+          </button>
+        </p>
+      )}
+
       {busy && <Sparkle size={72} label="Looking up…" />}
       {error && (
         <p className="error" role="alert">
           {error}
-          {lastCode && (
+          {lastCode && !fallback && (
             <>
               {' '}
               <button type="button" className="link-btn inline-link" onClick={() => void lookup(lastCode)}>
@@ -608,13 +660,72 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           )}
         </p>
       )}
-      {notFound && (
-        <p className="hint" role="status">
-          We don't know this barcode yet.{' '}
-          <button type="button" className="link-btn inline-link" onClick={() => setLabelMode(true)}>
-            Photograph the label
-          </button>
-        </p>
+
+      {fallback && !cameraOn && (
+        <div className="card fallback-card">
+          <p className="fallback-title">Can't check this one from the barcode</p>
+          <p className="hint">{fallback.detail}</p>
+          <div className="inline-row">
+            <button type="button" className="scan-primary" onClick={() => openLabel(fallback.barcode)}>
+              Read the label instead
+            </button>
+            <button
+              type="button"
+              className="scan-secondary"
+              onClick={() => {
+                setFallback(null);
+                fallback.retry();
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+
+      {entryOpen && (
+        <div className="install-backdrop" role="dialog" aria-modal="true" aria-label="Scan" onClick={() => setEntryOpen(false)}>
+          <section className="install-sheet entry-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="install-grabber" aria-hidden="true" />
+            <button
+              type="button"
+              className="entry-row"
+              onClick={() => {
+                setEntryOpen(false);
+                void startCamera();
+              }}
+            >
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
+                <circle cx="12" cy="13" r="3.5" />
+              </svg>
+              <span>
+                <strong>Use camera</strong>
+                <span className="hint">Point at a barcode or menu QR code</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="entry-row"
+              onClick={() => {
+                setEntryOpen(false);
+                setPhotoPicker(true);
+              }}
+            >
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <path d="M3 16l5-5 4 4 3-3 6 6" />
+              </svg>
+              <span>
+                <strong>Upload a photo</strong>
+                <span className="hint">Take a photo or choose one from your gallery</span>
+              </span>
+            </button>
+            <button type="button" className="ghost-btn" onClick={() => setEntryOpen(false)}>
+              Cancel
+            </button>
+          </section>
+        </div>
       )}
 
       <PhotoPickerSheet open={photoPicker} onClose={() => setPhotoPicker(false)} onFile={(f) => void onPickedPhoto(f)} />
@@ -624,7 +735,10 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
           {household && <Burst key={resultSeq} statuses={household.cards.map((c) => c.verdict.status)} />}
           <p className="hint product-line">
             {result.product.name}
-            {result.product.brand ? ` · ${result.product.brand}` : ''}
+            {result.product.brand ? ` · ${result.product.brand}` : ''}{' '}
+            <span className="pill pill-muted source-tag">
+              {result.product.source === 'label_photo' ? 'From label photo' : 'From barcode'}
+            </span>
           </p>
 
           {!result.gate.unlocked ? (
@@ -728,52 +842,15 @@ export default function Scan({ profiles, reactions, selectedId, onSelect, onFlag
                 </div>
               )}
 
-              {result.product.kind === 'food' &&
-                (household.strictest.status === 'red' || household.strictest.status === 'amber') &&
-                (swapsLoading || swaps?.retryLater || (swaps && swaps.candidates.length > 0)) && (
-                  <div className="swaps-card">
-                    <p className="field-label">Better for everyone</p>
-                    {swapsLoading && <Sparkle size={64} label="Finding swaps" />}
-                    {!swapsLoading && swaps?.retryLater && <p className="hint">Swaps will appear next time</p>}
-                    {!swapsLoading && swaps && swaps.candidates.length > 0 && (
-                      <>
-                        <ul className="plain-list">
-                          {swaps.candidates.slice(0, 3).map((c) => (
-                            <li key={c.barcode}>
-                              <button type="button" className="swap-row-btn" onClick={() => setCompare(c)}>
-                                <span className="swap-main">
-                                  <strong>{c.name}</strong>
-                                  {c.brand && <span className="hint"> · {c.brand}</span>}
-                                  {c.sponsored && <span className="pill"> Sponsored</span>}
-                                </span>
-                                <span className="swap-meta">
-                                  <span className="swap-dots">
-                                    {c.statuses.map((s) => (
-                                      <span
-                                        key={s.label}
-                                        className={`dot status-bg-${s.status}`}
-                                        role="img"
-                                        aria-label={`${s.label}: ${STATUS_WORDS[s.status]}`}
-                                        title={`${s.label}: ${STATUS_WORDS[s.status]}`}
-                                      />
-                                    ))}
-                                  </span>
-                                  {c.delta && <span className="swap-delta">{c.delta}</span>}
-                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                                    <path d="M9 5l7 7-7 7" />
-                                  </svg>
-                                </span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="hint">
-                          Nobody gets red, and nobody is worse off than with {result.product.name}.
-                        </p>
-                      </>
-                    )}
-                  </div>
-                )}
+              {result.product.kind === 'food' && (
+                <SwapsCard
+                  barcode={result.product.barcode}
+                  productName={result.product.name}
+                  strictestStatus={household.strictest.status}
+                  onPick={setCompare}
+                  onBestSwap={setBestSwap}
+                />
+              )}
 
               {shareInput && (
                 <div className="inline-row">

@@ -153,7 +153,10 @@ export default function History({ profiles, reactions, selectedId, onFlagScan, o
                   <div>
                     <span className={`dot status-bg-${status}`} aria-hidden="true" />{' '}
                     <strong>{s.product?.name ?? s.barcode ?? 'Product'}</strong>
-                    <span className="hint"> · {labelOf(s.profile_id)} · {status.replace('_', ' ')}</span>
+                    <span className="hint"> · {labelOf(s.profile_id)} · {status.replace('_', ' ')}</span>{' '}
+                    <span className="pill pill-muted source-tag">
+                      {s.source === 'label_photo' ? 'From label photo' : 'From barcode'}
+                    </span>
                   </div>
                   {s.product?.kind !== 'cosmetic' && (
                     <button
