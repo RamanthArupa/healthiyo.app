@@ -48,7 +48,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         // The pitch deck is a static file, not part of the app shell.
         globIgnores: ['demo/**'],
-        navigateFallbackDenylist: [/^\/api\//],
+        navigateFallbackDenylist: [/^\/api\//, /^\/demo\//],
         runtimeCaching: [],
       },
     }),
